@@ -70,7 +70,7 @@ local namespace = eguidev :: any
 return {
 namespace_frozen = table.isfrozen(eguidev),
 args_frozen = table.isfrozen(eguidev.args),
-reference_frozen = table.isfrozen(first),
+reference_frozen = table.isfrozen(first :: any),
 collection_frozen = table.isfrozen(widgets),
 stable_identity = first == second,
 missing_state = first:state() == nil,
