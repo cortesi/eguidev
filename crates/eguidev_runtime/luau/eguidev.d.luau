@@ -17,12 +17,10 @@
 -- Model expectations:
 -- - Write strict Luau. Inline `script_eval` scripts are strict even when the
 --   host omits `--!strict`.
--- - Treat widget ids as the one canonical selector in the API.
--- - Prefer explicit ids when you care about meaning, reuse, or stable scripts.
--- - Explicit widget ids must be unique within a captured frame. Duplicate
---   explicit ids block automation until instrumentation is fixed.
--- - Generated ids are opaque tokens. They are best-effort stable within the
---   current app session, but they are not expected to survive restart.
+-- - Treat widget ids as the one canonical selector in the API. Each id is
+--   the string that the app gave the widget when it instrumented it.
+-- - Widget ids must be unique within a captured frame. Duplicate ids block
+--   automation until instrumentation is fixed.
 -- - `eguidev.widget(id)` and `eguidev.viewport(id)` create immutable live
 --   references without a lookup. Read current frame data through `state()`.
 -- - Prefer `fixture()`, waits, and assertions over ad-hoc retries.

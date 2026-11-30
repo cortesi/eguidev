@@ -39,8 +39,8 @@ The CLI manages the direct connection automatically:
 
 ## Instrumentation
 
-Widget ids are canonical selectors. Explicit ids must be unique within a captured frame. Generated
-ids are opaque and should not be relied on across restarts.
+Widget ids are canonical selectors. Each id is the string that the app gave the widget, and it must
+be unique within a captured frame.
 
 For Rust signatures, inspect the current `eguidev` and `eguidev_runtime` APIs. Prefer the existing
 instrumentation boundaries:
