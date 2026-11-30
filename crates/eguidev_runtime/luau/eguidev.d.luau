@@ -534,9 +534,10 @@ export type ClickOptions = {
     --- Held down for the click.
     modifiers: Modifiers?,
     --- Normalized within the widget from 0 to 1. Defaults to the center. The
-    --- click then waits for a visible, enabled widget, and checks on the next
-    --- frame that no other layer covers this point. It can click the visible
-    --- part of a widget whose center another layer covers.
+    --- click then waits for actionable readiness without the cover check of
+    --- the center, and checks on the next frame that no other layer covers
+    --- this point. It can click the visible part of a widget whose center
+    --- another layer covers.
     position: Vec?,
 }
 

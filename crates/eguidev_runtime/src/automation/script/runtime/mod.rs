@@ -273,7 +273,7 @@ impl ScriptRuntime {
         let mut minimized = Vec::new();
         for viewport_id in pending {
             if let Ok(resolved) = resolve_viewport_id(&self.server.inner, Some(viewport_id.clone()))
-                && viewport_window_minimized(&self.server.inner, resolved).await
+                && viewport_window_minimized(&self.server.inner, resolved).await == Some(true)
             {
                 minimized.push(viewport_id.clone());
             }

@@ -418,6 +418,9 @@ impl DevMcpServer {
         let probe = self.inner.probe_layer_at(viewport_id, pos);
         let (timeout_ms, poll_interval_ms) =
             super::wait::parameters(wait.timeout_ms, wait.poll_interval_ms);
+        // The probe needs one frame. A click whose readiness wait used most of
+        // the action timeout still gets the wait of one frame for it.
+        let timeout_ms = timeout_ms.max(FRAME_WAIT_TIMEOUT.as_millis() as u64);
         let (answered, layer, elapsed_ms, observation) = wait_until_condition(
             &self.inner,
             timeout_ms,

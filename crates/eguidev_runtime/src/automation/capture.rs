@@ -276,7 +276,9 @@ async fn capture_screenshot_state(
     // which a frame sends. Fail at once when the platform reports why: the
     // window is minimized. A frame that is only slow still gets the full
     // screenshot deadline.
-    if event_loop_ready.is_err() && viewport_window_minimized(inner, viewport_id).await {
+    if event_loop_ready.is_err()
+        && viewport_window_minimized(inner, viewport_id).await == Some(true)
+    {
         let mut details = screenshot_error_details(inner, runtime, viewport_id);
         details["reason"] = json!("minimized");
         return Err(

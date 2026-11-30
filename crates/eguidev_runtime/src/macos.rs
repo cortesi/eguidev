@@ -732,18 +732,22 @@ fn app_windows() -> Vec<*mut AnyObject> {
 }
 
 /// Whether the window of this process titled `title` is minimized, read from
-/// AppKit on the main thread. `None` when no window has that title.
+/// AppKit on the main thread. `None` unless exactly one window has that
+/// title.
 ///
 /// eframe runs no frames for a minimized window, so the viewport snapshot,
 /// which a frame records, cannot show this.
 pub async fn window_minimized(title: String) -> Result<Option<bool>, String> {
     run_on_main(move || {
-        app_windows()
+        // SAFETY: `app_windows` runs on the main thread and returns live
+        // windows.
+        let mut matches = app_windows()
             .into_iter()
-            // SAFETY: `app_windows` runs on the main thread and returns live
-            // windows.
-            .find(|window| unsafe { window_title(*window) }.as_deref() == Some(title.as_str()))
-            .map(|window| unsafe { window_is_minimized(window) })
+            .filter(|window| unsafe { window_title(*window) }.as_deref() == Some(title.as_str()));
+        match (matches.next(), matches.next()) {
+            (Some(window), None) => Some(unsafe { window_is_minimized(window) }),
+            _ => None,
+        }
     })
     .await
 }

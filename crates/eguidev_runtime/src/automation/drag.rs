@@ -181,6 +181,52 @@ fn queue_frames_apart(
     }
 }
 
+/// The part of a drag that its holds queue before its release. If the drag
+/// ends early, from an error or because the script deadline drops it, the
+/// drop queues a release after the input already queued, so that the button
+/// does not stay down in the app.
+struct Unreleased<'a> {
+    inner: &'a Inner,
+    viewport_id: egui::ViewportId,
+    modifiers: Modifiers,
+    /// The point of the release, and the frames after its first drain at
+    /// which it follows every action that the drag queued.
+    release_at: Option<(Pos2, u16)>,
+}
+
+impl Unreleased<'_> {
+    /// Queue `actions` one frame apart from `first`, and move the release of
+    /// an early end after them.
+    fn queue(&mut self, first: u16, actions: Vec<InputAction>) {
+        let last_pos = actions.iter().rev().find_map(|action| match action {
+            InputAction::PointerMove { pos } | InputAction::PointerButton { pos, .. } => Some(*pos),
+            _ => None,
+        });
+        let after = first.saturating_add(actions.len() as u16);
+        queue_frames_apart(self.inner, self.viewport_id, first, actions);
+        if let Some(pos) = last_pos {
+            self.release_at = Some((pos, after));
+        }
+    }
+}
+
+impl Drop for Unreleased<'_> {
+    fn drop(&mut self) {
+        if let Some((pos, after)) = self.release_at {
+            self.inner.queue_action_with_timing(
+                self.viewport_id,
+                ActionTiming::after_frames(after),
+                InputAction::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: self.modifiers,
+                },
+            );
+        }
+    }
+}
+
 impl DevMcpServer {
     /// Queue the input of `path`, which the cursor names `label`. A drag
     /// without a hold queues all of it at once. Before a hold, the drag waits
@@ -195,11 +241,17 @@ impl DevMcpServer {
         self.present_pointer(viewport_id, path.start, || label)
             .await?;
         let [press, moves, release] = path.phases();
+        let mut unreleased = Unreleased {
+            inner: &self.inner,
+            viewport_id,
+            modifiers: path.modifiers,
+            release_at: None,
+        };
         let mut pending = press;
         let mut first = 0;
         for (hold, next) in [(path.hold, moves), (path.hold_end, release)] {
             if !hold.is_zero() {
-                queue_frames_apart(&self.inner, viewport_id, first, mem::take(&mut pending));
+                unreleased.queue(first, mem::take(&mut pending));
                 self.wait_for_input_drain(viewport_id, path.timeout_ms, path.poll_interval_ms)
                     .await?;
                 sleep(hold).await;
@@ -210,6 +262,7 @@ impl DevMcpServer {
             pending.extend(next);
         }
         queue_frames_apart(&self.inner, viewport_id, first, pending);
+        unreleased.release_at = None;
         Ok(())
     }
 
@@ -373,6 +426,48 @@ mod tests {
             let error = shape.path(start, start, place).expect_err("invalid shape");
             assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_drag_that_ends_early_still_releases_its_button() {
+        let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+        let inner = devmcp.inner_arc().expect("attached inner");
+        let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
+        let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
+        let viewport_id = egui::ViewportId::ROOT;
+        // No frame drains the press, so the wait before the hold times out.
+        let shape = DragShape {
+            hold_ms: Some(1),
+            timeout_ms: Some(1),
+            poll_interval_ms: Some(1),
+            ..Default::default()
+        };
+        let path = shape
+            .path(
+                Pos2 { x: 0.0, y: 0.0 },
+                Pos2 { x: 5.0, y: 0.0 },
+                viewport_point,
+            )
+            .expect("path");
+
+        let error = server
+            .run_drag(viewport_id, path, "drag".to_string())
+            .await
+            .expect_err("the app takes no input");
+        assert_eq!(error.code, ErrorCode::Timeout.as_str());
+        // The release follows the press in the next frame that drains input.
+        let drained = (1..=3)
+            .map(|frame| {
+                inner
+                    .actions
+                    .drain_actions(viewport_id, frame)
+                    .iter()
+                    .map(describe)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(drained, [vec!["move 0 0"], vec!["press"], vec!["release"]]);
+        assert!(!inner.actions.has_pending_actions(viewport_id));
     }
 
     #[tokio::test]

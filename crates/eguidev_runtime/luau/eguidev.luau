@@ -689,11 +689,19 @@ end
 
 function widgetMethods.click(self: Widget, options: ClickOptions?)
     local startedMs = os.clock() * 1000
-    -- A click at a position checks that point for cover instead of the center.
-    local ready: WidgetCondition = if options ~= nil and options.position ~= nil
-        then { visible = true, enabled = true }
-        else { actionable = true }
-    self:wait(ready, options)
+    if options ~= nil and options.position ~= nil then
+        -- A click at a position checks that point for cover instead of the
+        -- center, so it waits for the rest of actionable readiness alone.
+        self:wait(function(state: WidgetState?): boolean
+            if state == nil or not state.visible or not state.enabled then
+                return false
+            end
+            local layout = state.layout
+            return layout == nil or layout.visible_fraction > 0
+        end, options)
+    else
+        self:wait({ actionable = true }, options)
+    end
     kernel.action.widget_click(scopedWidgetTarget(self), remainingActionOptions(options, startedMs))
 end
 

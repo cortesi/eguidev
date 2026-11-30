@@ -8,6 +8,8 @@ use egui::PointerButton;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::time::sleep;
+#[cfg(target_os = "macos")]
+use tokio::time::timeout;
 
 #[cfg(target_os = "macos")]
 use crate::macos::window_minimized;
@@ -532,8 +534,10 @@ pub fn printable_key_text(key: &str) -> Option<String> {
 /// state or viewports).
 ///
 /// `deadline` is an optional hard cutoff (useful for script timeouts). If the
-/// deadline is exceeded while waiting, `wait_until_condition` will immediately
-/// return the last known state as unmatched.
+/// deadline is exceeded while waiting, `wait_until_condition` returns the last
+/// known state as unmatched. A wait that saw no frame of its target viewport
+/// first asks the platform whether the window is minimized, for at most
+/// `MINIMIZED_QUERY_TIMEOUT`.
 pub async fn wait_until_condition<F, Fut, T, E>(
     inner: &Inner,
     timeout_ms: u64,
@@ -599,33 +603,44 @@ where
     let mut observation = observation_start.finish(inner);
     if observation.frames_observed == Some(0)
         && let Some(viewport_id) = target_viewport_id
+        && let Some(minimized) = viewport_window_minimized(inner, viewport_id).await
     {
-        observation.note_window_minimized(viewport_window_minimized(inner, viewport_id).await);
+        observation.note_window_minimized(minimized);
     }
     Ok((false, last_state, elapsed_ms, observation))
 }
 
-/// Whether the platform reports the window of `viewport_id` minimized. The
-/// viewport snapshot cannot show this, since a frame records it and eframe
-/// runs no frames for a minimized window, so this reads AppKit live.
+/// How long a check of the minimized state waits for the main thread. A
+/// window without frames can also mean a busy main thread, and the check must
+/// not stretch the wait that asks.
 #[cfg(target_os = "macos")]
-pub async fn viewport_window_minimized(inner: &Inner, viewport_id: egui::ViewportId) -> bool {
-    let Some(title) = viewport_snapshot_for(inner, viewport_id).and_then(|snapshot| snapshot.title)
-    else {
-        return false;
-    };
-    window_minimized(title)
+const MINIMIZED_QUERY_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Whether the platform reports the window of `viewport_id` minimized, or
+/// `None` when it cannot tell. The viewport snapshot cannot show this, since a
+/// frame records it and eframe runs no frames for a minimized window, so this
+/// reads AppKit live. It cannot tell for a viewport without a unique title, or
+/// when the main thread does not answer within `MINIMIZED_QUERY_TIMEOUT`.
+#[cfg(target_os = "macos")]
+pub async fn viewport_window_minimized(
+    inner: &Inner,
+    viewport_id: egui::ViewportId,
+) -> Option<bool> {
+    let title = viewport_snapshot_for(inner, viewport_id)?.title?;
+    timeout(MINIMIZED_QUERY_TIMEOUT, window_minimized(title))
         .await
-        .ok()
-        .flatten()
-        .unwrap_or(false)
+        .ok()?
+        .ok()?
 }
 
 /// Whether the platform reports the window of `viewport_id` minimized. This
-/// platform offers no live state, so the answer is always false.
+/// platform offers no live state, so the answer is always `None`.
 #[cfg(not(target_os = "macos"))]
-pub async fn viewport_window_minimized(_inner: &Inner, _viewport_id: egui::ViewportId) -> bool {
-    false
+pub async fn viewport_window_minimized(
+    _inner: &Inner,
+    _viewport_id: egui::ViewportId,
+) -> Option<bool> {
+    None
 }
 
 pub fn validate_widget_value(
