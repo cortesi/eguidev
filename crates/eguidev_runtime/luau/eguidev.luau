@@ -57,6 +57,7 @@ type WaitKernel = {
     widget_wait_absent: (widget: any, options: any?) -> (),
     viewport_wait: (viewport: any, predicate: (state: any?) -> boolean, options: any?) -> any?,
     viewport_settle: (viewport: any, options: any?) -> any,
+    viewport_frame_timings: (viewport: any, count: number, options: any?) -> any,
 }
 
 type CaptureKernel = {
@@ -872,6 +873,12 @@ end
 
 function viewportMethods.settle(self: Viewport, options: WaitOptions?): SettleReport
     return freezeOwned(kernel.wait.viewport_settle(self, waitOptions(options))) :: SettleReport
+end
+
+function viewportMethods.frame_timings(self: Viewport, count: number, options: WaitOptions?): FrameTimings
+    return freezeOwned(
+        kernel.wait.viewport_frame_timings(self, count, waitOptions(options))
+    ) :: FrameTimings
 end
 
 function viewportMethods.wait_capture(self: Viewport, options: WaitOptions?): ViewportState

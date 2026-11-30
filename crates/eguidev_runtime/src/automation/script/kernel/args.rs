@@ -190,6 +190,38 @@ impl<'s> FromLuaMulti<'s> for ViewportValueArgs {
     }
 }
 
+pub(super) struct ViewportValueOptionsArgs {
+    pub(super) receiver: ViewportReceiver,
+    pub(super) value: Value,
+    pub(super) options: Option<Value>,
+}
+
+impl ViewportValueOptionsArgs {
+    pub(super) fn options_with_viewport(&self) -> Option<Value> {
+        self.receiver.options_with_viewport(self.options.clone())
+    }
+}
+
+impl<'s> FromLuaMulti<'s> for ViewportValueOptionsArgs {
+    fn from_lua_multi(values: MultiValue<'s>, scope: &Scope<'s>) -> Result<Self, RuntimeError> {
+        let mut values = values.into_vec();
+        if !(2..=3).contains(&values.len()) {
+            return Err(RuntimeError::runtime(format!(
+                "method expected viewport self, value, and optional options, got {} arguments",
+                values.len()
+            )));
+        }
+        let receiver = ViewportReceiver::from_lua(values.remove(0), scope)?;
+        let value = JsonArg::from_lua(values.remove(0), scope)?.0;
+        let options = optional_json_value(scope, values.pop())?;
+        Ok(Self {
+            receiver,
+            value,
+            options,
+        })
+    }
+}
+
 pub(super) struct ViewportValueStringArgs {
     pub(super) receiver: ViewportReceiver,
     pub(super) value: Value,

@@ -173,6 +173,7 @@ fn native_kernel_surface_matches_the_seven_private_capabilities_exactly() {
                 [
                     "capture",
                     "frames",
+                    "viewport_frame_timings",
                     "viewport_settle",
                     "viewport_wait",
                     "widget_wait",

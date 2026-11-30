@@ -49,6 +49,10 @@ pub(crate) mod fixtures {
     pub use eguidev::internal::fixtures::*;
 }
 
+pub(crate) mod frame_timing {
+    pub use eguidev::internal::frame_timing::*;
+}
+
 pub(crate) mod overlay {
     pub use eguidev::internal::overlay::*;
 }

@@ -1,8 +1,6 @@
 //! Viewport and input snapshot state.
 #![allow(missing_docs)]
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     collections::{HashMap, HashSet},
     sync::Mutex,
@@ -12,6 +10,7 @@ use std::{
 use egui::{Context, Vec2 as EguiVec2};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use web_time::Instant;
 
 use crate::{
     error::{ErrorCode, ToolError},
@@ -40,20 +39,12 @@ pub struct CaptureSnapshot {
 pub struct FrameHealth {
     pub viewport_id: egui::ViewportId,
     pub frame_count: u64,
-    #[cfg(not(target_arch = "wasm32"))]
     pub last_completed: Instant,
 }
 
 impl FrameHealth {
     pub fn age(&self) -> Duration {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.last_completed.elapsed()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            Duration::ZERO
-        }
+        self.last_completed.elapsed()
     }
 }
 
@@ -282,7 +273,6 @@ impl ViewportState {
             FrameHealth {
                 viewport_id,
                 frame_count,
-                #[cfg(not(target_arch = "wasm32"))]
                 last_completed: Instant::now(),
             },
         );

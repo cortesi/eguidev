@@ -160,6 +160,7 @@ mod devmcp;
 mod diagnostics;
 mod error;
 mod fixtures;
+mod frame_timing;
 mod idle;
 mod instrument;
 mod overlay;
@@ -212,6 +213,10 @@ pub mod internal {
         pub use crate::fixtures::{
             FixtureExecution, FixtureHandler, FixtureManager, UiFixtureReceiver,
         };
+    }
+
+    pub mod frame_timing {
+        pub use crate::frame_timing::{FrameTiming, FrameTimings, MAX_FRAME_TIMING_COUNT};
     }
 
     pub mod idle {

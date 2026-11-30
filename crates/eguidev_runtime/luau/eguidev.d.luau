@@ -453,6 +453,15 @@ declare class Viewport
     ) -> ViewportState?
 
     read settle: (self: Viewport, options: WaitOptions?) -> SettleReport
+    --- Waits for this viewport to capture `count` frames after the call, from
+    --- 1 to 240, and reports the time of those frames. At 60 frames a second,
+    --- 240 frames take four seconds, so a long wait needs a timeout that
+    --- covers them.
+    read frame_timings: (
+        self: Viewport,
+        count: number,
+        options: WaitOptions?
+    ) -> FrameTimings
     --- Waits for a fresh viewport capture and throws `not_found` if the
     --- viewport is then absent.
     read wait_capture: (self: Viewport, options: WaitOptions?) -> ViewportState
@@ -788,6 +797,36 @@ export type SettleReport = {
     settled: boolean,
     elapsed_ms: number,
     phases: { SettlePhaseStatus },
+}
+
+--- `frame` is the `frame_count` that the frame captured. `pass_ms` runs from
+--- the start of the first egui pass of the frame to the end of its last pass.
+--- It covers the UI code of the app and the pass work of egui, but not
+--- tessellation, GPU work, or presentation. `interval_ms` runs from the start
+--- of the previous frame of the viewport.
+export type FrameTiming = {
+    frame: number,
+    --- More than 1 when a pass requested a discard.
+    passes: number,
+    pass_ms: number,
+    interval_ms: number?,
+}
+
+--- The median of an even count is the mean of the two middle values. `p95`
+--- is the nearest-rank 95th percentile.
+export type TimingSummary = {
+    min: number,
+    median: number,
+    p95: number,
+    max: number,
+}
+
+--- Eguidev reports the times and applies no budget. A debug build or a loaded
+--- host changes the values, so a budget belongs to the suite.
+export type FrameTimings = {
+    frames: { FrameTiming },
+    pass_ms: TimingSummary,
+    interval_ms: TimingSummary?,
 }
 
 export type Fixture = {

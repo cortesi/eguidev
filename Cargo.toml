@@ -30,6 +30,7 @@ tempfile = "3.27"
 thiserror = "2.0"
 tmcp = { path = "../tmcp/crates/tmcp" }
 tokio = { version = "1.50", features = ["rt-multi-thread", "macros", "sync", "io-util", "process"] }
+web-time = "1.1"
 eguidev = { path = "crates/eguidev" }
 eguidev_runtime = { path = "crates/eguidev_runtime" }
 

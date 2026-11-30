@@ -208,6 +208,33 @@ impl ScriptRuntime {
         self.to_json(pos, result)
     }
 
+    pub(in super::super) async fn wait_for_frame_timings(
+        &self,
+        pos: ScriptPosition,
+        count: &Value,
+        options: Option<&Map<String, Value>>,
+    ) -> ScriptResult<Value> {
+        // A Luau number arrives as a JSON float, so check that it is whole.
+        let count = count
+            .as_f64()
+            .filter(|count| count.fract() == 0.0 && (0.0..=usize::MAX as f64).contains(count))
+            .ok_or_else(|| self.type_error(pos, "frame timing count must be a whole number"))?
+            as usize;
+        let (viewport_id, timeout_ms, poll_interval_ms) = self.parse_wait_options(pos, options)?;
+        let report = self
+            .await_tool(
+                pos,
+                self.server.wait_for_frame_timings(
+                    viewport_id,
+                    count,
+                    timeout_ms,
+                    poll_interval_ms,
+                ),
+            )
+            .await?;
+        self.to_json(pos, report)
+    }
+
     pub(in super::super) async fn wait_for_fresh_capture(
         &self,
         pos: ScriptPosition,

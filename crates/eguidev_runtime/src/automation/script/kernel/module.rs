@@ -318,6 +318,21 @@ impl EguidevModule {
             },
         );
         builder.json_call(
+            "viewport_frame_timings",
+            "eguidev.wait",
+            &self.runtime,
+            |runtime, pos, args: ViewportValueOptionsArgs| async move {
+                let options = args.options_with_viewport();
+                runtime
+                    .wait_for_frame_timings(
+                        pos,
+                        &args.value,
+                        options.as_ref().and_then(Value::as_object),
+                    )
+                    .await
+            },
+        );
+        builder.json_call(
             "viewport_dismiss_popups",
             "eguidev.action",
             &self.runtime,

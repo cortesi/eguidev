@@ -19,6 +19,7 @@ use crate::{
     diagnostics::DiagnosticRegistry,
     error::{ErrorCode, ToolError},
     fixtures::{FixtureExecution, FixtureManager},
+    frame_timing::FrameTimings,
     idle::IdleRegistry,
     overlay::{OverlayDebugConfig, OverlayEntry, OverlayManager},
     types::{FixtureCall, Modifiers, WidgetValue},
@@ -41,6 +42,7 @@ pub struct Inner {
     pub viewports: ViewportState,
     pub widgets: WidgetRegistry,
     pub overlays: OverlayManager,
+    pub frame_timings: FrameTimings,
     contexts: Mutex<HashMap<egui::ViewportId, Context>>,
     animation_baselines: Mutex<HashMap<egui::ViewportId, f32>>,
     widget_value_updates: Mutex<HashMap<WidgetValueKey, WidgetValueUpdate>>,
@@ -125,6 +127,7 @@ impl Inner {
             viewports: ViewportState::default(),
             widgets: WidgetRegistry::default(),
             overlays: OverlayManager::default(),
+            frame_timings: FrameTimings::default(),
             contexts: Mutex::new(HashMap::new()),
             animation_baselines: Mutex::new(HashMap::new()),
             widget_value_updates: Mutex::new(HashMap::new()),
@@ -642,6 +645,7 @@ impl Inner {
             .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
         lock(&self.animation_baselines, "animation baselines lock")
             .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
+        self.frame_timings.retain_live(&live);
     }
 
     pub fn frame_health(&self, viewport_id: egui::ViewportId) -> Option<FrameHealth> {

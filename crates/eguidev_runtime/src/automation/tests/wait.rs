@@ -860,3 +860,94 @@ async fn wait_for_settle_matches_when_child_viewport_closes_after_action_drain()
         .await
         .expect("wait_for_settle should match after child viewport closes");
 }
+
+/// Run instrumented root frames, one for each turn of the scheduler, until
+/// `stop` is set.
+fn spawn_root_frames(devmcp: &DevMcp, ctx: &egui::Context, stop: &Arc<AtomicBool>) {
+    let devmcp = devmcp.clone();
+    let ctx = ctx.clone();
+    let stop = Arc::clone(stop);
+    tokio::spawn(async move {
+        while !stop.load(AtomicOrdering::Acquire) {
+            run_instrumented_test_frame(
+                &devmcp,
+                &ctx,
+                egui::ViewportId::ROOT,
+                &[egui::ViewportId::ROOT],
+            );
+            yield_now().await;
+        }
+    });
+}
+
+#[tokio::test]
+async fn frame_timings_report_the_frames_after_the_call() {
+    let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+    let inner = devmcp.inner_arc().expect("attached inner");
+    let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
+    let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
+    let ctx = egui::Context::default();
+    // The first frame installs the plugin, and the second is the first it times.
+    for _ in 0..2 {
+        run_instrumented_test_frame(
+            &devmcp,
+            &ctx,
+            egui::ViewportId::ROOT,
+            &[egui::ViewportId::ROOT],
+        );
+    }
+    let start_frame = inner.frame_count();
+    let stop = Arc::new(AtomicBool::new(false));
+    spawn_root_frames(&devmcp, &ctx, &stop);
+
+    let result = server
+        .script_eval(
+            "return eguidev.root:frame_timings(3, { timeout_ms = 2000, poll_interval_ms = 1 })"
+                .to_string(),
+            Some(TEST_SCRIPT_DEADLINE_MS),
+            None,
+        )
+        .await
+        .expect("script eval");
+    stop.store(true, AtomicOrdering::Release);
+
+    let json = parse_script_eval_json(&result);
+    assert_eq!(json["success"], true, "{json:?}");
+    let report = &json["value"];
+    let frames = report["frames"].as_array().expect("frames");
+    assert_eq!(frames.len(), 3, "{report:?}");
+    let numbers = frames
+        .iter()
+        .map(|frame| frame["frame"].as_u64().expect("frame number"))
+        .collect::<Vec<_>>();
+    assert!(numbers[0] > start_frame, "{numbers:?} after {start_frame}");
+    assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]), "{numbers:?}");
+    assert!(frames.iter().all(|frame| frame["passes"] == 1));
+    assert!(frames.iter().all(|frame| frame["interval_ms"].is_number()));
+    let pass_ms = &report["pass_ms"];
+    assert!(pass_ms["min"].as_f64() <= pass_ms["median"].as_f64());
+    assert!(pass_ms["median"].as_f64() <= pass_ms["max"].as_f64());
+    assert!(report["interval_ms"]["max"].is_number());
+}
+
+#[tokio::test]
+async fn frame_timings_reject_a_count_out_of_range() {
+    let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+    let inner = devmcp.inner_arc().expect("attached inner");
+    let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
+    let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
+
+    for (script, code) in [
+        ("return eguidev.root:frame_timings(0)", json!("invalid_argument")),
+        ("return eguidev.root:frame_timings(241)", json!("invalid_argument")),
+        ("return eguidev.root:frame_timings(2.5)", Value::Null),
+    ] {
+        let result = server
+            .script_eval(script.to_string(), Some(TEST_SCRIPT_DEADLINE_MS), None)
+            .await
+            .expect("script eval");
+        let json = parse_script_eval_json(&result);
+        assert_eq!(json["success"], false, "{script}: {json:?}");
+        assert_eq!(json["error"]["code"], code, "{script}: {json:?}");
+    }
+}

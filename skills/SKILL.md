@@ -112,6 +112,11 @@ The wrong wait is the main source of flaky automation. Use the shared condition 
 Every wait accepts `{ timeout_ms, poll_interval_ms }`. Predicates receive optional state, so test
 for `nil`. Use `eguidev.wait_frames(...)` only when elapsed frames are themselves the requirement.
 
+To measure UI cost, call `vp:frame_timings(count)`. It waits for `count` fresh frames and reports
+the pass time and interval of each, with a median, p95, and maximum. Do not time frames with
+`os.clock()` around `wait_frames`: that also measures wait latency and the frame rate. Eguidev
+applies no budget, so keep budgets in the suite and expect debug builds to be slower.
+
 `Widget:expect(...)` supports state conditions plus relations, hierarchy, text-fit, and painter
 checks. Prefer it over hand-coded geometry when the declaration provides the needed expectation.
 

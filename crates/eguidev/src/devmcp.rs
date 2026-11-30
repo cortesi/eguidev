@@ -11,6 +11,7 @@ use std::{
 };
 
 use egui::{Context, FullOutput};
+use web_time::Instant;
 
 use crate::{
     actions::InputAction,
@@ -88,8 +89,89 @@ struct AutomationPlugin {
     /// The DevMCP handle whose queued actions should be drained into raw
     /// input for every pass.
     devmcp: DevMcp,
-    /// Viewport reported by the input hook for the output that follows.
-    output_viewport_id: Option<egui::ViewportId>,
+    /// The frames whose last pass has not ended, innermost last. An immediate
+    /// child viewport runs its frame inside a pass of its parent, so frames
+    /// nest.
+    frames: Vec<OpenFrame>,
+}
+
+/// A frame of one viewport whose last pass has not ended.
+struct OpenFrame {
+    viewport_id: egui::ViewportId,
+    /// The start of the first pass. `None` for the frame that installed the
+    /// plugin, which began before the plugin could time it.
+    started: Option<Instant>,
+    /// Whether a pass of the frame runs. False between the passes of a frame
+    /// that requested a discard.
+    in_pass: bool,
+}
+
+/// A frame whose last pass ended, with the start of its first pass.
+struct EndedFrame {
+    started: Instant,
+    passes: usize,
+}
+
+impl AutomationPlugin {
+    /// A plugin that a frame of `viewport_id` installs during one of its
+    /// passes. The output of that pass still needs its viewport.
+    fn installed_during(devmcp: DevMcp, viewport_id: egui::ViewportId) -> Self {
+        Self {
+            devmcp,
+            frames: vec![OpenFrame {
+                viewport_id,
+                started: None,
+                in_pass: true,
+            }],
+        }
+    }
+
+    /// Begin a pass of `viewport_id`: the next pass of the innermost frame
+    /// when that frame waits for one, otherwise the first pass of a new frame.
+    fn begin_pass(&mut self, viewport_id: egui::ViewportId) {
+        // A frame between passes that another viewport interrupts never runs
+        // its next pass: its app ignored the discard request.
+        while self
+            .frames
+            .last()
+            .is_some_and(|frame| !frame.in_pass && frame.viewport_id != viewport_id)
+        {
+            self.frames.pop();
+        }
+        match self.frames.last_mut() {
+            Some(frame) if !frame.in_pass => frame.in_pass = true,
+            _ => self.frames.push(OpenFrame {
+                viewport_id,
+                started: Some(Instant::now()),
+                in_pass: true,
+            }),
+        }
+    }
+
+    /// End the innermost pass, and return its viewport and, after the last
+    /// pass of a timed frame, the frame.
+    fn end_pass(
+        &mut self,
+        ctx: &Context,
+        output: &FullOutput,
+    ) -> (egui::ViewportId, Option<EndedFrame>) {
+        let Some(frame) = self.frames.last_mut() else {
+            return (ctx.viewport_id(), None);
+        };
+        frame.in_pass = false;
+        let viewport_id = frame.viewport_id;
+        let passes = output.platform_output.num_completed_passes;
+        let max_passes = ctx.options(|options| options.max_passes.get());
+        if output.platform_output.requested_discard() && passes < max_passes {
+            return (viewport_id, None);
+        }
+        let ended = self
+            .frames
+            .pop()
+            .and_then(|frame| frame.started)
+            .map(|started| EndedFrame { started, passes });
+        (viewport_id, ended)
+    }
 }
 
 impl egui::Plugin for AutomationPlugin {
@@ -98,7 +180,7 @@ impl egui::Plugin for AutomationPlugin {
     }
 
     fn input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
-        self.output_viewport_id = Some(raw_input.viewport_id);
+        self.begin_pass(raw_input.viewport_id);
         let Some(inner) = self.devmcp.inner() else {
             return;
         };
@@ -125,18 +207,27 @@ impl egui::Plugin for AutomationPlugin {
     }
 
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
+        let ended_at = Instant::now();
+        let (viewport_id, ended) = self.end_pass(ctx, output);
         let Some(inner) = self.devmcp.inner() else {
             return;
         };
         swallow_panic("automation_output_plugin", || {
-            if let Some(hooks) = inner.runtime_hooks() {
-                hooks.on_egui_output(
-                    inner,
-                    self.output_viewport_id
-                        .take()
-                        .unwrap_or_else(|| ctx.viewport_id()),
-                    output,
+            if let Some(ended) = ended {
+                let frame = inner
+                    .viewports
+                    .capture_snapshot(viewport_id)
+                    .map_or(0, |capture| capture.frame_count);
+                inner.frame_timings.record(
+                    viewport_id,
+                    frame,
+                    ended.started,
+                    ended_at,
+                    ended.passes,
                 );
+            }
+            if let Some(hooks) = inner.runtime_hooks() {
+                hooks.on_egui_output(inner, viewport_id, output);
             }
         });
     }
@@ -471,10 +562,10 @@ impl DevMcp {
             return false;
         };
         if ctx.with_plugin::<AutomationPlugin, _>(|_| ()).is_none() {
-            ctx.add_plugin(AutomationPlugin {
-                devmcp: self.clone(),
-                output_viewport_id: Some(ctx.viewport_id()),
-            });
+            ctx.add_plugin(AutomationPlugin::installed_during(
+                self.clone(),
+                ctx.viewport_id(),
+            ));
             // egui paints its identity warnings only when this option is on,
             // and it defaults to the debug build. The diagnostics of eguidev
             // read those paintings, so without this an app under automation
@@ -752,13 +843,91 @@ mod inactive_tests {
         }
     }
 
+    /// Run one root frame through a frame guard. With `discard`, the first
+    /// pass requests a discard, so the frame runs two passes.
+    fn run_guarded_frame(ctx: &Context, devmcp: &DevMcp, discard: bool) {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            let pass_context = ui.ctx().clone();
+            let _guard = FrameGuard::new(devmcp, &pass_context);
+            if discard && pass_context.current_pass_index() == 0 {
+                pass_context.request_discard("test");
+            }
+        })
+        .drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn each_captured_frame_records_its_time_and_passes() {
+        let inner = Arc::new(Inner::new());
+        let devmcp = DevMcp::new().activate_runtime(
+            Arc::clone(&inner),
+            Arc::new(CountingRuntimeHooks::default()),
+        );
+        let ctx = Context::default();
+        // The first frame installs the plugin during its pass, too late to time.
+        run_guarded_frame(&ctx, &devmcp, false);
+        assert!(inner.frame_timings.since(egui::ViewportId::ROOT, 0).is_empty());
+
+        run_guarded_frame(&ctx, &devmcp, false);
+        run_guarded_frame(&ctx, &devmcp, true);
+
+        let frames = inner.frame_timings.since(egui::ViewportId::ROOT, 0);
+        let captured = inner
+            .viewports
+            .capture_snapshot(egui::ViewportId::ROOT)
+            .expect("capture")
+            .frame_count;
+        assert_eq!(
+            frames
+                .iter()
+                .map(|frame| (frame.frame, frame.passes))
+                .collect::<Vec<_>>(),
+            [(captured - 1, 1), (captured, 2)]
+        );
+        assert_eq!(frames[0].interval_ms, None, "the first timed frame has no previous start");
+        assert!(frames[1].interval_ms.is_some());
+        assert!(frames.iter().all(|frame| frame.pass_ms >= 0.0));
+    }
+
+    #[test]
+    fn a_nested_frame_reports_the_output_of_its_own_viewport() {
+        let inner = Arc::new(Inner::new());
+        let hooks = Arc::new(CountingRuntimeHooks::default());
+        let runtime_hooks: Arc<dyn RuntimeHooks> = hooks.clone();
+        let devmcp = DevMcp::new().activate_runtime(Arc::clone(&inner), runtime_hooks);
+        let parent = egui::ViewportId::from_hash_of("parent");
+        let child = egui::ViewportId::from_hash_of("child");
+        let mut plugin = AutomationPlugin {
+            devmcp,
+            frames: Vec::new(),
+        };
+        let ctx = Context::default();
+        let mut output = FullOutput::default();
+        output.platform_output.num_completed_passes = 1;
+        for viewport_id in [parent, child] {
+            let mut raw_input = egui::RawInput {
+                viewport_id,
+                ..Default::default()
+            };
+            plugin.input_hook(&ctx, &mut raw_input);
+        }
+        plugin.output_hook(&ctx, &mut output.clone());
+        plugin.output_hook(&ctx, &mut output);
+
+        assert_eq!(
+            *hooks.output_viewports.lock().expect("output viewports lock"),
+            [child, parent]
+        );
+        assert!(plugin.frames.is_empty());
+    }
+
     #[test]
     fn inactive_input_hook_plugin_is_a_noop() {
         let devmcp = DevMcp::new();
         let ctx = Context::default();
         let mut plugin = AutomationPlugin {
             devmcp,
-            output_viewport_id: None,
+            frames: Vec::new(),
         };
         let mut raw_input = egui::RawInput {
             viewport_id: egui::ViewportId::ROOT,
@@ -786,7 +955,7 @@ mod inactive_tests {
         let devmcp = DevMcp::new().activate_runtime(inner, hooks);
         let mut plugin = AutomationPlugin {
             devmcp,
-            output_viewport_id: None,
+            frames: Vec::new(),
         };
         let ctx = Context::default();
         let mut raw_input = egui::RawInput {
@@ -816,7 +985,7 @@ mod inactive_tests {
         );
         let mut plugin = AutomationPlugin {
             devmcp,
-            output_viewport_id: None,
+            frames: Vec::new(),
         };
 
         inner.dismiss_transient_ui(Some(secondary));
@@ -914,7 +1083,7 @@ mod inactive_tests {
             DevMcp::new().activate_runtime(inner, Arc::new(CountingRuntimeHooks::default()));
         let mut plugin = AutomationPlugin {
             devmcp,
-            output_viewport_id: None,
+            frames: Vec::new(),
         };
         let ctx = Context::default();
         let mut first = egui::RawInput {
@@ -960,7 +1129,7 @@ mod inactive_tests {
         let ctx = Context::default();
         ctx.add_plugin(AutomationPlugin {
             devmcp,
-            output_viewport_id: None,
+            frames: Vec::new(),
         });
         ctx.set_embed_viewports(false);
         let render = |viewport_id, events| {

@@ -66,6 +66,8 @@ script in three ways:
   from the CLI as `edev dump`.
 - **Layout diagnostics** -- overlap and clipping defects, text measurement, and
   the identity warnings of egui.
+- **Frame timings** -- the pass time and interval of each captured frame, so a
+  suite can hold a UI budget.
 - **Fixtures** -- named states that your app registers. Each script starts from
   a declared baseline. `edev fixtures` lists them, and `edev fixture NAME`
   launches the app into one and stays up for manual work.

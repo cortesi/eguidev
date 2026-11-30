@@ -2435,6 +2435,51 @@ pub mod internal {
         impl !Sync for UiFixtureReceiver {}
     }
 
+    pub mod frame_timing {
+        /// The largest count of frames that one request can wait for.
+        pub const MAX_FRAME_TIMING_COUNT: usize = 240;
+
+        /// The time of one captured frame of a viewport.
+        #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+        pub struct FrameTiming {
+            /// The automation frame count that the frame captured.
+            pub frame: u64,
+            /// The egui passes of the frame. A pass that requests a discard adds one.
+            pub passes: usize,
+            /// Milliseconds from the start of the first pass to the end of the last
+            /// pass: the UI code of the app and the pass work of egui, without
+            /// tessellation, GPU work, or presentation.
+            pub pass_ms: f64,
+            /// Milliseconds from the start of the previous frame of the viewport.
+            pub interval_ms: Option<f64>,
+        }
+
+        /// The frame times of each viewport, newest last.
+        #[derive(Default)]
+        pub struct FrameTimings {/* private fields */}
+
+        impl FrameTimings {
+            /// Record one frame of `viewport_id` that ran `passes` passes from `start`
+            /// to `end`. `frame` is the latest frame count that the viewport captured,
+            /// so a frame that captured nothing adds no sample.
+            pub fn record(
+                &self,
+                viewport_id: ViewportId,
+                frame: u64,
+                start: Instant,
+                end: Instant,
+                passes: usize,
+            );
+
+            /// Drop the frames of each viewport that left the live set.
+            pub fn retain_live(&self, live: &HashSet<ViewportId>);
+
+            /// The frames of `viewport_id` that captured a frame count above `after`,
+            /// oldest first.
+            pub fn since(&self, viewport_id: ViewportId, after: u64) -> Vec<FrameTiming>;
+        }
+    }
+
     pub mod idle {
         /// Registry for the optional app idle provider.
         #[derive(Clone, Debug, Default)]
@@ -2588,6 +2633,7 @@ pub mod internal {
             pub viewports: ViewportState,
             pub widgets: WidgetRegistry,
             pub overlays: OverlayManager,
+            pub frame_timings: FrameTimings,
             pub last_action_frame: AtomicU64,
             pub fixtures: FixtureManager,
             pub diagnostics: DiagnosticRegistry,

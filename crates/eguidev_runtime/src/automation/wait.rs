@@ -1,6 +1,7 @@
 //! Shared wait-policy values.
 
 use super::*;
+use crate::frame_timing::{FrameTiming, MAX_FRAME_TIMING_COUNT};
 
 pub(super) fn parameters(timeout_ms: Option<u64>, poll_interval_ms: Option<u64>) -> (u64, u64) {
     (
@@ -114,6 +115,68 @@ impl DevMcpServer {
                 .viewports
                 .capture_snapshot(viewport_id)
                 .map(|snapshot| snapshot.frame_count),
+            &observation,
+        ))
+        .into())
+    }
+
+    /// Wait until the target viewport captures `count` frames after the call,
+    /// and report the time of those frames.
+    pub(super) async fn wait_for_frame_timings(
+        &self,
+        viewport_id: Option<String>,
+        count: usize,
+        timeout_ms: Option<u64>,
+        poll_interval_ms: Option<u64>,
+    ) -> ToolResult<FrameTimingReport> {
+        if !(1..=MAX_FRAME_TIMING_COUNT).contains(&count) {
+            return Err(ToolError::new(
+                ErrorCode::InvalidArgument,
+                format!("frame timing count must be from 1 to {MAX_FRAME_TIMING_COUNT}"),
+            )
+            .into());
+        }
+        let viewport_id = resolve_viewport_id(&self.inner, viewport_id)?;
+        let (timeout_ms, poll_interval_ms) = parameters(timeout_ms, poll_interval_ms);
+        let start_frame = viewport_frame(&self.inner, viewport_id);
+        let timed_frames = || self.inner.frame_timings.since(viewport_id, start_frame);
+
+        let (matched, _, elapsed_ms, observation) = wait_until_condition(
+            &self.inner,
+            timeout_ms,
+            poll_interval_ms,
+            Some(viewport_id),
+            None,
+            || async {
+                self.inner.request_repaint_of(viewport_id);
+                Ok::<_, ToolError>((timed_frames().len() >= count, None::<()>))
+            },
+        )
+        .await?;
+
+        let mut frames = timed_frames();
+        if matched {
+            frames.truncate(count);
+            return Ok(FrameTimingReport::new(frames));
+        }
+
+        Err(ToolError::new(
+            ErrorCode::Timeout,
+            wait_timeout_message(
+                format!(
+                    "Timed out waiting for {count} timed frame(s) after {timeout_ms}ms; {} arrived",
+                    frames.len()
+                ),
+                &observation,
+            ),
+        )
+        .with_details(wait_timeout_details(
+            "frame_timings",
+            elapsed_ms,
+            None,
+            viewport_snapshot_for(&self.inner, viewport_id).as_ref(),
+            Some(start_frame),
+            Some(viewport_frame(&self.inner, viewport_id)),
             &observation,
         ))
         .into())
@@ -303,6 +366,60 @@ impl DevMcpServer {
     }
 }
 
+/// The time of consecutive captured frames of one viewport.
+#[derive(Debug, Clone, Serialize)]
+pub struct FrameTimingReport {
+    pub frames: Vec<FrameTiming>,
+    pub pass_ms: TimingSummary,
+    /// `None` when no frame has a previous frame to measure from.
+    pub interval_ms: Option<TimingSummary>,
+}
+
+impl FrameTimingReport {
+    fn new(frames: Vec<FrameTiming>) -> Self {
+        let pass_ms = frames.iter().map(|frame| frame.pass_ms).collect();
+        let intervals = frames.iter().filter_map(|frame| frame.interval_ms).collect();
+        Self {
+            pass_ms: TimingSummary::of(pass_ms).expect("a report holds at least one frame"),
+            interval_ms: TimingSummary::of(intervals),
+            frames,
+        }
+    }
+}
+
+/// Order statistics of a set of times in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct TimingSummary {
+    pub min: f64,
+    /// The middle value, or the mean of the two middle values of an even set.
+    pub median: f64,
+    /// The nearest-rank 95th percentile.
+    pub p95: f64,
+    pub max: f64,
+}
+
+impl TimingSummary {
+    fn of(mut values: Vec<f64>) -> Option<Self> {
+        if values.is_empty() {
+            return None;
+        }
+        values.sort_by(f64::total_cmp);
+        let count = values.len();
+        let median = if count % 2 == 1 {
+            values[count / 2]
+        } else {
+            f64::midpoint(values[count / 2 - 1], values[count / 2])
+        };
+        let p95_rank = (count * 95).div_ceil(100).max(1);
+        Some(Self {
+            min: values[0],
+            median,
+            p95: values[p95_rank - 1],
+            max: values[count - 1],
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct SettleReport {
     pub settled: bool,
@@ -478,4 +595,37 @@ pub(super) fn settle_timeout_details(
         map.insert("phases".to_string(), json!(report.phases));
     }
     details
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timing_summary_orders_its_values() {
+        let summary = TimingSummary::of(vec![4.0, 1.0, 3.0, 2.0]).expect("summary");
+        assert_eq!(
+            summary,
+            TimingSummary {
+                min: 1.0,
+                median: 2.5,
+                p95: 4.0,
+                max: 4.0,
+            }
+        );
+        let odd = TimingSummary::of(vec![5.0, 1.0, 3.0]).expect("summary");
+        assert!((odd.median - 3.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_p95_of_a_summary_is_the_nearest_rank() {
+        let values = (1..=40).map(f64::from).collect();
+        let summary = TimingSummary::of(values).expect("summary");
+        assert!((summary.p95 - 38.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_summary_of_no_values_is_none() {
+        assert_eq!(TimingSummary::of(Vec::new()), None);
+    }
 }
