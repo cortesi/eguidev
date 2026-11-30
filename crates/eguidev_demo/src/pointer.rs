@@ -101,7 +101,8 @@ impl PointerSurface {
     fn render_drag_pad(&mut self, ui: &mut egui::Ui) {
         let (pad, target) = ui
             .horizontal(|ui| {
-                let (_, pad) = ui.allocate_exact_size(egui::vec2(300.0, 120.0), egui::Sense::drag());
+                let (_, pad) =
+                    ui.allocate_exact_size(egui::vec2(300.0, 120.0), egui::Sense::drag());
                 let (_, target) =
                     ui.allocate_exact_size(egui::vec2(120.0, 120.0), egui::Sense::hover());
                 (pad, target)

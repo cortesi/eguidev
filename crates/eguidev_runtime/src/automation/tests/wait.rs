@@ -887,7 +887,8 @@ async fn frame_timings_report_the_frames_after_the_call() {
     let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
     let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
     let ctx = egui::Context::default();
-    // The first frame installs the plugin, and the second is the first it times.
+    // The first frame installs the plugin, and the second is the first it
+    // times.
     for _ in 0..2 {
         run_instrumented_test_frame(
             &devmcp,
@@ -921,7 +922,10 @@ async fn frame_timings_report_the_frames_after_the_call() {
         .map(|frame| frame["frame"].as_u64().expect("frame number"))
         .collect::<Vec<_>>();
     assert!(numbers[0] > start_frame, "{numbers:?} after {start_frame}");
-    assert!(numbers.windows(2).all(|pair| pair[0] < pair[1]), "{numbers:?}");
+    assert!(
+        numbers.windows(2).all(|pair| pair[0] < pair[1]),
+        "{numbers:?}"
+    );
     assert!(frames.iter().all(|frame| frame["passes"] == 1));
     assert!(frames.iter().all(|frame| frame["interval_ms"].is_number()));
     let pass_ms = &report["pass_ms"];
@@ -938,8 +942,14 @@ async fn frame_timings_reject_a_count_out_of_range() {
     let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
 
     for (script, code) in [
-        ("return eguidev.root:frame_timings(0)", json!("invalid_argument")),
-        ("return eguidev.root:frame_timings(241)", json!("invalid_argument")),
+        (
+            "return eguidev.root:frame_timings(0)",
+            json!("invalid_argument"),
+        ),
+        (
+            "return eguidev.root:frame_timings(241)",
+            json!("invalid_argument"),
+        ),
         ("return eguidev.root:frame_timings(2.5)", Value::Null),
     ] {
         let result = server

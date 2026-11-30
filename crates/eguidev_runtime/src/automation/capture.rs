@@ -143,7 +143,7 @@ impl DevMcpServer {
 }
 
 const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(5);
-const FRAME_WAIT_TIMEOUT: Duration = Duration::from_millis(500);
+pub(super) const FRAME_WAIT_TIMEOUT: Duration = Duration::from_millis(500);
 
 enum ScreenshotWaitOutcome {
     Ready,
@@ -279,7 +279,9 @@ async fn capture_screenshot_state(
     if event_loop_ready.is_err() && viewport_window_minimized(inner, viewport_id).await {
         let mut details = screenshot_error_details(inner, runtime, viewport_id);
         details["reason"] = json!("minimized");
-        return Err(ToolError::new(ErrorCode::NotActionable, MINIMIZED_DIAGNOSIS).with_details(details));
+        return Err(
+            ToolError::new(ErrorCode::NotActionable, MINIMIZED_DIAGNOSIS).with_details(details),
+        );
     }
 
     let start_frame = viewport_frame(inner, viewport_id);

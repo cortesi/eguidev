@@ -876,9 +876,15 @@ mod inactive_tests {
             Arc::new(CountingRuntimeHooks::default()),
         );
         let ctx = Context::default();
-        // The first frame installs the plugin during its pass, too late to time.
+        // The first frame installs the plugin during its pass, too late to
+        // time.
         run_guarded_frame(&ctx, &devmcp, false);
-        assert!(inner.frame_timings.since(egui::ViewportId::ROOT, 0).is_empty());
+        assert!(
+            inner
+                .frame_timings
+                .since(egui::ViewportId::ROOT, 0)
+                .is_empty()
+        );
 
         run_guarded_frame(&ctx, &devmcp, false);
         run_guarded_frame(&ctx, &devmcp, true);
@@ -896,7 +902,10 @@ mod inactive_tests {
                 .collect::<Vec<_>>(),
             [(captured - 1, 1), (captured, 2)]
         );
-        assert_eq!(frames[0].interval_ms, None, "the first timed frame has no previous start");
+        assert_eq!(
+            frames[0].interval_ms, None,
+            "the first timed frame has no previous start"
+        );
         assert!(frames[1].interval_ms.is_some());
         assert!(frames.iter().all(|frame| frame.pass_ms >= 0.0));
     }
@@ -927,7 +936,10 @@ mod inactive_tests {
         plugin.output_hook(&ctx, &mut output);
 
         assert_eq!(
-            *hooks.output_viewports.lock().expect("output viewports lock"),
+            *hooks
+                .output_viewports
+                .lock()
+                .expect("output viewports lock"),
             [child, parent]
         );
         assert!(plugin.frames.is_empty());

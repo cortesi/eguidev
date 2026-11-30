@@ -378,7 +378,10 @@ pub struct FrameTimingReport {
 impl FrameTimingReport {
     fn new(frames: Vec<FrameTiming>) -> Self {
         let pass_ms = frames.iter().map(|frame| frame.pass_ms).collect();
-        let intervals = frames.iter().filter_map(|frame| frame.interval_ms).collect();
+        let intervals = frames
+            .iter()
+            .filter_map(|frame| frame.interval_ms)
+            .collect();
         Self {
             pass_ms: TimingSummary::of(pass_ms).expect("a report holds at least one frame"),
             interval_ms: TimingSummary::of(intervals),

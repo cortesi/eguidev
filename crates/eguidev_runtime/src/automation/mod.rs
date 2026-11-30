@@ -68,10 +68,9 @@ mod wait;
 #[cfg(test)]
 use action::pointer_ready;
 use action::{WaitBudget, interaction_ready};
-use drag::{DragShape, viewport_point};
 use capture::{
-    ScreenshotFormat, ScreenshotOptions, capture_native_screenshot, capture_screenshot,
-    resolve_screenshot_viewport, viewport_frame,
+    FRAME_WAIT_TIMEOUT, ScreenshotFormat, ScreenshotOptions, capture_native_screenshot,
+    capture_screenshot, resolve_screenshot_viewport, viewport_frame,
 };
 #[cfg(test)]
 use capture::{
@@ -80,6 +79,7 @@ use capture::{
 };
 #[cfg(test)]
 use capture::{sample_color_image, sample_widget_grid, sample_widget_relative_pixels};
+use drag::{DragShape, viewport_point};
 use layout::*;
 #[cfg(test)]
 use query::covering_widget_id;

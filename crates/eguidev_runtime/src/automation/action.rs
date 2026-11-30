@@ -394,7 +394,8 @@ impl DevMcpServer {
         position: Vec2,
         wait: WaitBudget,
     ) -> ToolResult<(WidgetRegistryEntry, egui::ViewportId, Pos2)> {
-        let (widget, viewport_id) = resolve_widget_and_viewport(&self.inner, viewport_name, target)?;
+        let (widget, viewport_id) =
+            resolve_widget_and_viewport(&self.inner, viewport_name, target)?;
         if let Some(error) = invisible_interaction_error(&self.inner, &widget, viewport_id) {
             return Err(error.into());
         }

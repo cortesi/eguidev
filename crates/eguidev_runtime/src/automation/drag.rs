@@ -319,7 +319,11 @@ mod tests {
             ..Default::default()
         };
         let path = shape
-            .path(Pos2 { x: 10.0, y: 0.0 }, Pos2 { x: 30.0, y: 40.0 }, viewport_point)
+            .path(
+                Pos2 { x: 10.0, y: 0.0 },
+                Pos2 { x: 30.0, y: 40.0 },
+                viewport_point,
+            )
             .expect("path");
         assert_eq!(
             drained_frames(&path, 7),
@@ -385,7 +389,11 @@ mod tests {
             ..Default::default()
         };
         let path = shape
-            .path(Pos2 { x: 0.0, y: 0.0 }, Pos2 { x: 5.0, y: 0.0 }, viewport_point)
+            .path(
+                Pos2 { x: 0.0, y: 0.0 },
+                Pos2 { x: 5.0, y: 0.0 },
+                viewport_point,
+            )
             .expect("path");
         let drain = |frame| {
             inner

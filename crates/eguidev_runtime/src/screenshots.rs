@@ -552,7 +552,10 @@ mod tests {
         assert!(!manager.has_pending(child));
 
         manager.callback(5, root, false).complete(white_pixel());
-        assert!(!manager.has_pending(root), "an answered request no longer waits");
+        assert!(
+            !manager.has_pending(root),
+            "an answered request no longer waits"
+        );
     }
 
     #[test]

@@ -1775,16 +1775,25 @@ async fn the_cursor_paints_over_a_widget_without_covering_it() {
     let inner = devmcp.inner_arc().expect("attached inner");
     let ctx = egui::Context::default();
     let center = Pos2 { x: 110.0, y: 30.0 };
-    inner.queue_action(egui::ViewportId::ROOT, InputAction::PointerMove { pos: center });
+    inner.queue_action(
+        egui::ViewportId::ROOT,
+        InputAction::PointerMove { pos: center },
+    );
     let without_cursor = run_cursor_frames(&devmcp, &ctx, 3);
 
     let mut options = inner.automation_options();
     options.cursor = true;
     inner.set_automation_options(options);
-    inner.queue_action(egui::ViewportId::ROOT, InputAction::PointerMove { pos: center });
+    inner.queue_action(
+        egui::ViewportId::ROOT,
+        InputAction::PointerMove { pos: center },
+    );
     let with_cursor = run_cursor_frames(&devmcp, &ctx, 3);
 
-    assert!(with_cursor > without_cursor, "{with_cursor} > {without_cursor}");
+    assert!(
+        with_cursor > without_cursor,
+        "{with_cursor} > {without_cursor}"
+    );
     let target = resolve_widget(&inner, None, &widget_ref_id("target")).expect("target");
     assert!(!target.covered, "the cursor layer takes no input");
     let at_center = widgets_at_point(&inner, egui::ViewportId::ROOT, center, true);

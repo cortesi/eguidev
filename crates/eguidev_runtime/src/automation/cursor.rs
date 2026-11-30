@@ -82,7 +82,9 @@ impl DevMcpServer {
     /// Run `capture` while the window of `viewport_id` shows no cursor. A
     /// native capture reads the frame that the window server shows, so this
     /// waits for two fresh frames after it hides the cursor: one that paints
-    /// without it, and one by which that frame is on screen.
+    /// without it, and one by which that frame is on screen. A native capture
+    /// also serves a viewport that renders no frames, so a short wait that
+    /// sees no frame does not stop the capture.
     pub(super) async fn without_cursor<T>(
         &self,
         viewport_id: egui::ViewportId,
@@ -96,9 +98,18 @@ impl DevMcpServer {
             inner: &self.inner,
             viewport_id,
         };
+        let frame_wait_ms = FRAME_WAIT_TIMEOUT.as_millis() as u64;
         for _ in 0..2 {
-            self.wait_for_fresh_capture(Some(viewport_id_to_string(viewport_id)), None, None)
-                .await?;
+            let fresh = self
+                .wait_for_fresh_capture(
+                    Some(viewport_id_to_string(viewport_id)),
+                    Some(frame_wait_ms),
+                    None,
+                )
+                .await;
+            if fresh.is_err() {
+                break;
+            }
         }
         capture()
     }
