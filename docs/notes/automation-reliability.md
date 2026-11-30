@@ -49,6 +49,9 @@ The design goal is deterministic scripting behavior with typed, diagnosable fail
   `WidgetState`. A click never silently reaches the covering layer instead of the intended widget.
   `scroll_into_view()` ignores coverage, because scrolling cannot uncover a widget under a fixed
   overlay. `{ actionable = true }` and pointer admission both require the widget to be uncovered.
+- A click with `position` checks the coverage of that point instead of the center. The next frame
+  of the viewport answers `ctx.layer_id_at` for the point on the UI thread. A script can then click
+  the visible part of a widget whose center a card covers, and the click never reaches the card.
 
 6. Fixture reset contract and boundary cleanup
 - Fixture apply boundaries clear transient DevMCP state (queued input/commands, queued widget

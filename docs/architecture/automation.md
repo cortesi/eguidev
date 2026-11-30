@@ -90,18 +90,30 @@ frame transition themselves.
 
 `FrameGuard` installs an egui input/output plugin for each context. At each pass:
 
-1. the input hook drains queued actions for that viewport and appends egui events;
-2. egui processes the frame;
-3. the output hook records identity diagnostics;
-4. frame completion fills a missing widget role or label from egui's AccessKit node, captures
-   widget and viewport snapshots, applies viewport commands, wakes waiters, and requests another
-   repaint while runtime keep-alive is on.
+1. The input hook drains queued actions for that viewport and appends egui events.
+2. egui processes the frame.
+3. The output hook records identity diagnostics. After the last pass of a frame, it also records
+   the time of the frame.
+4. Frame completion fills a missing widget role or label from egui's AccessKit node. It captures
+   widget and viewport snapshots, answers layer probes, and applies viewport commands. Then it
+   paints the overlays and the optional cursor, and wakes waiters. While runtime keep-alive is on,
+   it requests another repaint.
 
 The context of an attached runtime keeps AccessKit enabled, so egui builds the nodes that step 4
 reads. A screenshot sends one egui command with a callback, and egui answers the callback when it
-paints the next frame. A capture fails at once if egui drops the callback unanswered. When the
-integration shuts down, the plugin's exit hook releases the context and the commands still queued
-for it.
+paints the next frame. A capture fails at once if egui drops the callback unanswered. It also fails
+at once if no frame arrives and AppKit reports the window minimized. When the integration shuts
+down, the exit hook of the plugin releases the context and the commands still queued for it.
+
+The plugin keeps a stack of the frames whose passes run, because an immediate child viewport runs
+its frame inside a pass of its parent. A frame that requests a discard runs a second pass, and its
+time covers both passes. A click at a position asks the next frame of its viewport, through a layer
+probe, which egui layer claims that point.
+
+The cursor overlay paints on a layer painter, so it adds no egui area. It takes no input, and it
+changes neither `covered` nor `widgets_at`. A frame of a viewport with a pending screenshot leaves
+the cursor out. A paced action starts a glide of the cursor that advances with the input time of
+egui, and waits for the frame that ends it.
 
 Settle requires input and viewport commands to drain, an action frame to be processed, a clean
 capture, a fresh frame, and the optional app-idle provider to agree. Timeout details identify the
