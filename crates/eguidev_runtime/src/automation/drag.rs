@@ -13,80 +13,12 @@ const MAX_DRAG_STEPS: u32 = 60;
 /// The most pointer moves of one drag. Each move takes one frame.
 const MAX_DRAG_MOVES: usize = 240;
 
-/// The path and timing that the options of a drag request. The server places
-/// the `via` points in the coordinate space of the drag target.
-#[derive(Debug, Clone, Default)]
-pub(super) struct DragShape {
-    pub(super) via: Vec<Vec2>,
-    pub(super) steps: Option<u32>,
-    pub(super) hold_ms: Option<u64>,
-    pub(super) hold_end_ms: Option<u64>,
-    pub(super) modifiers: Modifiers,
-    /// The timeout and poll interval of the wait before each hold.
-    pub(super) timeout_ms: Option<u64>,
-    pub(super) poll_interval_ms: Option<u64>,
-}
-
 /// Place a `via` point that is already in viewport-local logical points.
 pub(super) fn viewport_point(point: Vec2) -> Result<Pos2, ToolError> {
     Ok(Pos2 {
         x: point.x,
         y: point.y,
     })
-}
-
-impl DragShape {
-    /// Validate the shape and build the path from `start` to `end`. `place`
-    /// converts each `via` point to viewport-local logical points.
-    pub(super) fn path(
-        self,
-        start: Pos2,
-        end: Pos2,
-        place: impl Fn(Vec2) -> Result<Pos2, ToolError>,
-    ) -> Result<DragPath, ToolError> {
-        let invalid = |message: String| ToolError::new(ErrorCode::InvalidArgument, message);
-        if self.via.len() > MAX_DRAG_VIA {
-            return Err(invalid(format!(
-                "via must hold at most {MAX_DRAG_VIA} points, got {}",
-                self.via.len()
-            )));
-        }
-        let steps = self.steps.unwrap_or(1);
-        if !(1..=MAX_DRAG_STEPS).contains(&steps) {
-            return Err(invalid(format!(
-                "steps must be from 1 to {MAX_DRAG_STEPS}, got {steps}"
-            )));
-        }
-        let moves = (self.via.len() + 1) * steps as usize;
-        if moves > MAX_DRAG_MOVES {
-            return Err(invalid(format!(
-                "a drag makes at most {MAX_DRAG_MOVES} pointer moves, and this one asks for {moves}"
-            )));
-        }
-        let via = self
-            .via
-            .into_iter()
-            .map(|point| {
-                if !point.x.is_finite() || !point.y.is_finite() {
-                    return Err(invalid("via points must be finite".to_string()));
-                }
-                place(point)
-            })
-            .collect::<Result<_, _>>()?;
-        let (timeout_ms, poll_interval_ms) =
-            super::wait::parameters(self.timeout_ms, self.poll_interval_ms);
-        Ok(DragPath {
-            start,
-            via,
-            end,
-            steps: steps as u16,
-            hold: Duration::from_millis(self.hold_ms.unwrap_or(0)),
-            hold_end: Duration::from_millis(self.hold_end_ms.unwrap_or(0)),
-            modifiers: self.modifiers,
-            timeout_ms,
-            poll_interval_ms,
-        })
-    }
 }
 
 /// One drag in viewport-local logical points.
@@ -108,11 +40,65 @@ pub(super) struct DragPath {
 }
 
 impl DragPath {
+    /// Validate the path and hold options of a drag, and build its path from
+    /// `start` to `end`. `place` converts each `via` point to viewport-local
+    /// logical points. The `from` option names a start that the caller has
+    /// already resolved.
+    pub(super) fn new(
+        options: DragOptions,
+        start: Pos2,
+        end: Pos2,
+        place: impl Fn(Vec2) -> Result<Pos2, ToolError>,
+    ) -> Result<Self, ToolError> {
+        let invalid = |message: String| ToolError::new(ErrorCode::InvalidArgument, message);
+        if options.via.len() > MAX_DRAG_VIA {
+            return Err(invalid(format!(
+                "via must hold at most {MAX_DRAG_VIA} points, got {}",
+                options.via.len()
+            )));
+        }
+        let steps = options.steps.unwrap_or(1);
+        if !(1..=MAX_DRAG_STEPS).contains(&steps) {
+            return Err(invalid(format!(
+                "steps must be from 1 to {MAX_DRAG_STEPS}, got {steps}"
+            )));
+        }
+        let moves = (options.via.len() + 1) * steps as usize;
+        if moves > MAX_DRAG_MOVES {
+            return Err(invalid(format!(
+                "a drag makes at most {MAX_DRAG_MOVES} pointer moves, and this one asks for {moves}"
+            )));
+        }
+        let via = options
+            .via
+            .into_iter()
+            .map(|point| {
+                if !point.x.is_finite() || !point.y.is_finite() {
+                    return Err(invalid("via points must be finite".to_string()));
+                }
+                place(point)
+            })
+            .collect::<Result<_, _>>()?;
+        let wait = options.action.wait;
+        let (timeout_ms, poll_interval_ms) =
+            super::wait::parameters(wait.timeout_ms, wait.poll_interval_ms);
+        Ok(Self {
+            start,
+            via,
+            end,
+            steps: steps as u16,
+            hold: Duration::from_millis(options.hold_ms.unwrap_or(0)),
+            hold_end: Duration::from_millis(options.hold_end_ms.unwrap_or(0)),
+            modifiers: options.modifiers.unwrap_or_default(),
+            timeout_ms,
+            poll_interval_ms,
+        })
+    }
+
     /// A straight drag from `start` to `end` with no hold.
     #[cfg(test)]
     pub(super) fn straight(start: Pos2, end: Pos2) -> Self {
-        DragShape::default()
-            .path(start, end, viewport_point)
+        Self::new(DragOptions::default(), start, end, viewport_point)
             .expect("a straight drag is valid")
     }
 
@@ -315,7 +301,11 @@ mod tests {
     use std::{future::ready, pin::pin};
 
     use super::*;
-    use crate::{DevMcp, runtime::attach_for_tests};
+    use crate::{
+        DevMcp,
+        runtime::attach_for_tests,
+        types::{ActionOptions, WaitOptions},
+    };
 
     fn describe(action: &InputAction) -> String {
         match action {
@@ -347,6 +337,29 @@ mod tests {
         drained
     }
 
+    /// A drag from (0, 0) to (5, 0) that holds the press for one millisecond,
+    /// and waits at most `timeout_ms` for the app to take it.
+    fn held_drag(timeout_ms: u64) -> DragPath {
+        let options = DragOptions {
+            action: ActionOptions {
+                wait: WaitOptions {
+                    timeout_ms: Some(timeout_ms),
+                    poll_interval_ms: Some(1),
+                },
+                settle: None,
+            },
+            hold_ms: Some(1),
+            ..Default::default()
+        };
+        DragPath::new(
+            options,
+            Pos2 { x: 0.0, y: 0.0 },
+            Pos2 { x: 5.0, y: 0.0 },
+            viewport_point,
+        )
+        .expect("path")
+    }
+
     #[test]
     fn a_straight_drag_lands_the_pointer_a_frame_before_pressing() {
         let path = DragPath::straight(Pos2 { x: 10.0, y: 20.0 }, Pos2 { x: 40.0, y: 20.0 });
@@ -366,18 +379,18 @@ mod tests {
 
     #[test]
     fn a_drag_passes_each_via_point_in_steps() {
-        let shape = DragShape {
+        let options = DragOptions {
             via: vec![Vec2 { x: 10.0, y: 40.0 }],
             steps: Some(2),
             ..Default::default()
         };
-        let path = shape
-            .path(
-                Pos2 { x: 10.0, y: 0.0 },
-                Pos2 { x: 30.0, y: 40.0 },
-                viewport_point,
-            )
-            .expect("path");
+        let path = DragPath::new(
+            options,
+            Pos2 { x: 10.0, y: 0.0 },
+            Pos2 { x: 30.0, y: 40.0 },
+            viewport_point,
+        )
+        .expect("path");
         assert_eq!(
             drained_frames(&path, 7),
             [
@@ -393,29 +406,29 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_rejects_a_shape_out_of_range() {
+    fn a_drag_rejects_options_out_of_range() {
         let start = Pos2 { x: 0.0, y: 0.0 };
         let place = viewport_point;
         let point = Vec2 { x: 1.0, y: 1.0 };
-        for shape in [
-            DragShape {
+        for options in [
+            DragOptions {
                 steps: Some(0),
                 ..Default::default()
             },
-            DragShape {
+            DragOptions {
                 steps: Some(MAX_DRAG_STEPS + 1),
                 ..Default::default()
             },
-            DragShape {
+            DragOptions {
                 via: vec![point; MAX_DRAG_VIA + 1],
                 ..Default::default()
             },
-            DragShape {
+            DragOptions {
                 via: vec![point; 4],
                 steps: Some(60),
                 ..Default::default()
             },
-            DragShape {
+            DragOptions {
                 via: vec![Vec2 {
                     x: f32::NAN,
                     y: 0.0,
@@ -423,7 +436,7 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            let error = shape.path(start, start, place).expect_err("invalid shape");
+            let error = DragPath::new(options, start, start, place).expect_err("invalid options");
             assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error:?}");
         }
     }
@@ -436,19 +449,7 @@ mod tests {
         let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
         let viewport_id = egui::ViewportId::ROOT;
         // No frame drains the press, so the wait before the hold times out.
-        let shape = DragShape {
-            hold_ms: Some(1),
-            timeout_ms: Some(1),
-            poll_interval_ms: Some(1),
-            ..Default::default()
-        };
-        let path = shape
-            .path(
-                Pos2 { x: 0.0, y: 0.0 },
-                Pos2 { x: 5.0, y: 0.0 },
-                viewport_point,
-            )
-            .expect("path");
+        let path = held_drag(1);
 
         let error = server
             .run_drag(viewport_id, path, "drag".to_string())
@@ -477,19 +478,7 @@ mod tests {
         let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
         let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
         let viewport_id = egui::ViewportId::ROOT;
-        let shape = DragShape {
-            hold_ms: Some(1),
-            timeout_ms: Some(1_000),
-            poll_interval_ms: Some(1),
-            ..Default::default()
-        };
-        let path = shape
-            .path(
-                Pos2 { x: 0.0, y: 0.0 },
-                Pos2 { x: 5.0, y: 0.0 },
-                viewport_point,
-            )
-            .expect("path");
+        let path = held_drag(1_000);
         let drain = |frame| {
             inner
                 .actions

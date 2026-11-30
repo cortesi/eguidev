@@ -9,7 +9,9 @@ use std::{
 };
 
 use egui::{Color32, Context, RawInput, ViewportId, epaint::Shape};
-use eguidev::AutomationOptions;
+use eguidev::{
+    ActionOptions, AutomationOptions, DragOptions, Modifiers, ResizeOptions, WaitOptions,
+};
 use ruau::vm::{Ambient, Function, Limits, RuntimeCapabilities, Vm, serde::json_to_scoped_value};
 use serde_json::json;
 use tokio::runtime::Builder as TokioRuntimeBuilder;
@@ -2011,6 +2013,31 @@ fn declared_fields(name: &str) -> BTreeSet<String> {
         }
     }
     fields
+}
+
+/// The serialized field names of a Rust type, from its JSON schema.
+fn schema_fields<T: schemars::JsonSchema>() -> BTreeSet<String> {
+    let schema = serde_json::to_value(schemars::schema_for!(T)).expect("a serializable schema");
+    schema["properties"]
+        .as_object()
+        .expect("an object schema")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn each_public_option_type_has_the_fields_of_its_luau_type() {
+    let cases = [
+        ("WaitOptions", schema_fields::<WaitOptions>()),
+        ("ActionOptions", schema_fields::<ActionOptions>()),
+        ("DragOptions", schema_fields::<DragOptions>()),
+        ("ResizeOptions", schema_fields::<ResizeOptions>()),
+        ("Modifiers", schema_fields::<Modifiers>()),
+    ];
+    for (name, fields) in cases {
+        assert_eq!(fields, declared_fields(name), "{name}");
+    }
 }
 
 /// Build a registry with a button, a focused text field, and a scroll area.

@@ -38,9 +38,9 @@ use crate::{
     screenshots::{ScreenshotKind, ScreenshotState},
     tree::collect_subtree,
     types::{
-        FixtureCall, FixtureTargetSpec, Modifiers, PointerButton, Pos2, RawInputAction,
-        RawInputEvent, Rect, ResizeOptions, RoleState, ScrollAlign, Vec2, WidgetRef,
-        WidgetRegistryEntry, WidgetRole, WidgetState, WidgetValue,
+        DragOptions, FixtureCall, FixtureTargetSpec, Modifiers, PointerButton, Pos2,
+        RawInputAction, RawInputEvent, Rect, ResizeOptions, RoleState, ScrollAlign, Vec2,
+        WidgetRef, WidgetRegistryEntry, WidgetRole, WidgetState, WidgetValue,
     },
     viewports::ViewportSnapshot,
 };
@@ -79,7 +79,7 @@ use capture::{
 };
 #[cfg(test)]
 use capture::{sample_color_image, sample_widget_grid, sample_widget_relative_pixels};
-use drag::{DragShape, viewport_point};
+use drag::{DragPath, viewport_point};
 use layout::*;
 #[cfg(test)]
 use query::covering_widget_id;

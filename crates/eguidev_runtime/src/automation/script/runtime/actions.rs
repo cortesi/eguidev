@@ -156,12 +156,12 @@ impl ScriptRuntime {
             .await
     }
 
-    /// Parse the path, hold, modifier, and wait options of a drag.
-    fn drag_shape(
+    /// Parse the options of a drag.
+    fn drag_options(
         &self,
         pos: ScriptPosition,
         options: Option<&Map<String, Value>>,
-    ) -> ScriptResult<DragShape> {
+    ) -> ScriptResult<DragOptions> {
         let type_error = |error: ScriptErrorInfo| self.type_error(pos, error.message);
         let via = match map_value(options, "via") {
             None => Vec::new(),
@@ -174,16 +174,20 @@ impl ScriptRuntime {
             Some(_) => return Err(self.type_error(pos, "via must be a list of points")),
         };
         let (timeout_ms, poll_interval_ms) = self.action_timeouts(pos, options)?;
-        Ok(DragShape {
+        Ok(DragOptions {
+            action: ActionOptions {
+                wait: WaitOptions {
+                    timeout_ms,
+                    poll_interval_ms,
+                },
+                settle: Some(self.action_settle_enabled(pos, options)?),
+            },
+            from: parse_optional_vec2(options, "from").map_err(type_error)?,
+            modifiers: parse_modifiers(options).map_err(type_error)?,
             via,
             steps: parse_optional_u32(options, "steps").map_err(type_error)?,
             hold_ms: parse_optional_u64(options, "hold_ms").map_err(type_error)?,
             hold_end_ms: parse_optional_u64(options, "hold_end_ms").map_err(type_error)?,
-            modifiers: parse_modifiers(options)
-                .map_err(type_error)?
-                .unwrap_or_default(),
-            timeout_ms,
-            poll_interval_ms,
         })
     }
 
@@ -196,13 +200,11 @@ impl ScriptRuntime {
     ) -> ScriptResult<Value> {
         let (target, action_viewport_id) = self.parse_action_target(pos, target, options)?;
         let to = parse_pos2(to).map_err(|error| self.type_error(pos, error.message))?;
-        let from = parse_optional_vec2(options, "from")
-            .map_err(|error| self.type_error(pos, error.message))?;
-        let shape = self.drag_shape(pos, options)?;
+        let drag = self.drag_options(pos, options)?;
         self.await_tool(
             pos,
             self.server
-                .action_drag(Some(action_viewport_id.clone()), target, from, to, shape),
+                .action_drag(Some(action_viewport_id.clone()), target, to, drag),
         )
         .await?;
         self.finish_action(pos, options, Some(action_viewport_id))
@@ -218,18 +220,11 @@ impl ScriptRuntime {
     ) -> ScriptResult<Value> {
         let (target, action_viewport_id) = self.parse_action_target(pos, target, options)?;
         let to = parse_vec2(to).map_err(|error| self.type_error(pos, error.message))?;
-        let from = parse_optional_vec2(options, "from")
-            .map_err(|error| self.type_error(pos, error.message))?;
-        let shape = self.drag_shape(pos, options)?;
+        let drag = self.drag_options(pos, options)?;
         self.await_tool(
             pos,
-            self.server.action_drag_relative(
-                Some(action_viewport_id.clone()),
-                target,
-                from,
-                to,
-                shape,
-            ),
+            self.server
+                .action_drag_relative(Some(action_viewport_id.clone()), target, to, drag),
         )
         .await?;
         self.finish_action(pos, options, Some(action_viewport_id))
@@ -245,18 +240,11 @@ impl ScriptRuntime {
     ) -> ScriptResult<Value> {
         let (from, action_viewport_id) = self.parse_action_target(pos, from, options)?;
         let to = parse_widget_ref(to).map_err(|error| self.type_error(pos, error.message))?;
-        let start = parse_optional_vec2(options, "from")
-            .map_err(|error| self.type_error(pos, error.message))?;
-        let shape = self.drag_shape(pos, options)?;
+        let drag = self.drag_options(pos, options)?;
         self.await_tool(
             pos,
-            self.server.action_drag_to_widget(
-                Some(action_viewport_id.clone()),
-                from,
-                start,
-                to,
-                shape,
-            ),
+            self.server
+                .action_drag_to_widget(Some(action_viewport_id.clone()), from, to, drag),
         )
         .await?;
         self.finish_action(pos, options, Some(action_viewport_id))

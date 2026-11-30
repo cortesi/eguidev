@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::*;
 
 /// Keyboard modifier state.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema, Default)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct Modifiers {
     /// Ctrl key pressed.
     #[serde(default)]
@@ -70,8 +72,10 @@ pub enum PointerButton {
     Middle,
 }
 
-/// Options for a drag action.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// Options for a drag action. Each pointer move of a drag takes one frame, and
+/// a drag makes at most 240 moves. A hold first waits within the action
+/// timeout until the app takes the input before it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DragOptions {
     /// Shared action controls.
     #[serde(flatten)]
@@ -79,6 +83,27 @@ pub struct DragOptions {
     /// Optional normalized starting position within the source widget.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<Vec2>,
+    /// Modifiers held down for the drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifiers: Option<Modifiers>,
+    /// Points that the pointer passes in order before the target, at most 16.
+    /// They use the space of the target: viewport-local logical points for an
+    /// absolute target, and positions normalized within the widget for a
+    /// relative drag.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<Vec2>,
+    /// Pointer moves for each segment of the path, from 1 to 60. Defaults to
+    /// 1, a straight jump to the end of each segment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<u32>,
+    /// Milliseconds that the button stays down at the start before the first
+    /// move, for a long press that starts a drag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_ms: Option<u64>,
+    /// Milliseconds that the pointer stays at the end before the release, for
+    /// a drop target that reacts to a dwell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_end_ms: Option<u64>,
 }
 
 /// Coarse alignment used by scroll-to actions.

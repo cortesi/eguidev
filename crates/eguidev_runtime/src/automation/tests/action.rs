@@ -292,9 +292,11 @@ async fn action_drag_relative_updates_slider_value() {
         .action_drag_relative(
             None,
             widget_ref_id("slider"),
-            Some(Vec2 { x: 0.2, y: 0.5 }),
             Vec2 { x: 0.8, y: 0.5 },
-            DragShape::default(),
+            DragOptions {
+                from: Some(Vec2 { x: 0.2, y: 0.5 }),
+                ..Default::default()
+            },
         )
         .await
         .expect("drag relative");

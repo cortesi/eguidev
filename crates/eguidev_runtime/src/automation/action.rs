@@ -652,33 +652,31 @@ impl DevMcpServer {
         &self,
         viewport_id: Option<String>,
         target: WidgetRef,
-        from: Option<Vec2>,
         to: Pos2,
-        shape: DragShape,
+        options: DragOptions,
     ) -> ToolResult<()> {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
-        let start = drag_start(&widget, from)?;
-        let path = shape.path(start, to, viewport_point)?;
+        let start = drag_start(&widget, options.from)?;
+        let path = DragPath::new(options, start, to, viewport_point)?;
         self.run_drag(viewport_id, path, format!("drag {}", widget.id))
             .await
     }
 
     /// Drag within a widget using relative coordinates (0..1). The `via`
-    /// points of the shape are relative too.
+    /// points of the options are relative too.
     pub(super) async fn action_drag_relative(
         &self,
         viewport_id: Option<String>,
         target: WidgetRef,
-        from: Option<Vec2>,
         to: Vec2,
-        shape: DragShape,
+        options: DragOptions,
     ) -> ToolResult<()> {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
-        let start = drag_start(&widget, from)?;
+        let start = drag_start(&widget, options.from)?;
         let end = resolve_relative_pos(widget.interact_rect, to)?;
-        let path = shape.path(start, end, |point| {
+        let path = DragPath::new(options, start, end, |point| {
             resolve_relative_pos(widget.interact_rect, point)
         })?;
         self.run_drag(viewport_id, path, format!("drag {}", widget.id))
@@ -690,9 +688,8 @@ impl DevMcpServer {
         &self,
         viewport_id: Option<String>,
         from: WidgetRef,
-        start: Option<Vec2>,
         to: WidgetRef,
-        shape: DragShape,
+        options: DragOptions,
     ) -> ToolResult<()> {
         let viewport_id = viewport_id.as_deref();
         let (from_widget, from_viewport) = self.resolve_widget_for_pointer(viewport_id, &from)?;
@@ -704,9 +701,9 @@ impl DevMcpServer {
             )
             .into());
         }
-        let start = drag_start(&from_widget, start)?;
+        let start = drag_start(&from_widget, options.from)?;
         let end = to_widget.interact_rect.center();
-        let path = shape.path(start, end, viewport_point)?;
+        let path = DragPath::new(options, start, end, viewport_point)?;
         let label = format!("drag {} to {}", from_widget.id, to_widget.id);
         self.run_drag(from_viewport, path, label).await
     }

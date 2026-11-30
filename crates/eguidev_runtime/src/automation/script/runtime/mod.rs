@@ -22,7 +22,7 @@ use tokio::time::timeout;
 
 use super::{
     super::{
-        DEFAULT_POLL_INTERVAL_MS, DEFAULT_WAIT_TIMEOUT_MS, DevMcpServer, DragShape, ErrorCode,
+        DEFAULT_POLL_INTERVAL_MS, DEFAULT_WAIT_TIMEOUT_MS, DevMcpServer, ErrorCode,
         MAX_SAMPLE_GRID_COUNT, MINIMIZED_DIAGNOSIS, OverlayDebugOptionsInput,
         SCROLL_STABILITY_TOLERANCE, ScreenshotFormat, ScreenshotOptions, ToolError, WaitBudget,
         capture_native_screenshot, capture_screenshot, collect_widget_list, interaction_ready,
@@ -49,8 +49,8 @@ use crate::{
     runtime::Runtime,
     screenshots::ScreenshotKind,
     types::{
-        ActionOptions, Pos2, RawInputEvent, Rect, ResizeOptions, RoleState, Vec2, WidgetRef,
-        WidgetRegistryEntry, WidgetState, WidgetValue,
+        ActionOptions, DragOptions, Pos2, RawInputEvent, Rect, ResizeOptions, RoleState, Vec2,
+        WaitOptions, WidgetRef, WidgetRegistryEntry, WidgetState, WidgetValue,
     },
     viewports::ViewportSnapshot,
 };
