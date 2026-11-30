@@ -741,7 +741,7 @@ async fn fixture_clears_transient_automation_state_on_apply_boundaries() {
     );
     inner.queue_action_with_timing(
         viewport_id,
-        ActionTiming::AfterOneFrame,
+        ActionTiming::after_frames(1),
         InputAction::Text {
             text: "staged".to_string(),
         },

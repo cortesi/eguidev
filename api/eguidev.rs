@@ -2190,15 +2190,13 @@ pub mod internal {
         /// Delayed actions start counting at their first drain. Repeated drains with
         /// the same frame number do not shorten the delay.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        pub enum ActionTiming {
+        pub struct ActionTiming {/* private fields */}
+
+        impl ActionTiming {
             /// Deliver at the next drain.
-            Immediate,
-            /// Deliver one frame after the next drain.
-            AfterOneFrame,
-            /// Deliver two frames after the next drain.
-            AfterTwoFrames,
-            /// Deliver three frames after the next drain.
-            AfterThreeFrames,
+            pub const IMMEDIATE: Self = _;
+            /// Deliver `frames` frames after the next drain.
+            pub const fn after_frames(frames: u16) -> Self;
         }
 
         #[derive(Clone, Debug)]
@@ -2647,6 +2645,11 @@ pub mod internal {
             /// publish automation state or increment this count.
             pub fn advance_frame(&self);
 
+            /// Answer the layer probes of the viewport of `ctx` from its current
+            /// frame. `ctx.layer_id_at` skips layers that take no input, such as
+            /// tooltips.
+            pub fn answer_layer_probes(&self, ctx: &Context);
+
             pub fn automation_options(&self) -> AutomationOptions;
 
             pub fn begin_fixture_epoch(&self) -> u64;
@@ -2710,6 +2713,10 @@ pub mod internal {
             pub fn next_request_id(&self) -> u64;
 
             pub fn paint_overlays(&self, ctx: &Context);
+
+            /// Ask the next frame of `viewport_id` for the topmost interactable egui
+            /// layer at `pos`, in the logical points of the viewport.
+            pub fn probe_layer_at(&self, viewport_id: ViewportId, pos: Pos2) -> LayerProbe;
 
             pub fn queue_action(&self, viewport_id: ViewportId, action: InputAction);
 
@@ -2792,6 +2799,17 @@ pub mod internal {
             ) -> Option<WidgetValue>;
 
             pub fn verbose_logging(&self) -> bool;
+        }
+
+        /// The answer to one request for the topmost interactable egui layer at a
+        /// point of a viewport. The next frame of the viewport answers it.
+        #[derive(Clone, Default)]
+        pub struct LayerProbe {/* private fields */}
+
+        impl LayerProbe {
+            /// `None` until a frame answers. Then the layer at the point, or `None`
+            /// within when no layer claims the point.
+            pub fn answer(&self) -> Option<Option<LayerId>>;
         }
 
         pub fn lock<'a, T>(mutex: &'a Mutex<T>, label: &'static str) -> MutexGuard<'a, T>;

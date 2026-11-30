@@ -22,7 +22,7 @@ use crate::{
     frame_timing::FrameTimings,
     idle::IdleRegistry,
     overlay::{OverlayDebugConfig, OverlayEntry, OverlayManager},
-    types::{FixtureCall, Modifiers, WidgetValue},
+    types::{FixtureCall, Modifiers, Pos2, WidgetValue},
     viewports::{self, FrameHealth, ViewportState},
     widget_registry::WidgetRegistry,
 };
@@ -34,6 +34,21 @@ pub fn lock<'a, T>(mutex: &'a Mutex<T>, label: &'static str) -> MutexGuard<'a, T
             eprintln!("eguidev: recovering poisoned lock: {label}");
             poisoned.into_inner()
         }
+    }
+}
+
+/// The answer to one request for the topmost interactable egui layer at a
+/// point of a viewport. The next frame of the viewport answers it.
+#[derive(Clone, Default)]
+pub struct LayerProbe {
+    answer: Arc<Mutex<Option<Option<egui::LayerId>>>>,
+}
+
+impl LayerProbe {
+    /// `None` until a frame answers. Then the layer at the point, or `None`
+    /// within when no layer claims the point.
+    pub fn answer(&self) -> Option<Option<egui::LayerId>> {
+        *lock(&self.answer, "layer probe lock")
     }
 }
 
@@ -54,6 +69,8 @@ pub struct Inner {
     scroll_overrides: Mutex<HashMap<ScrollAreaKey, EguiVec2>>,
     frame_fixture_epochs: Mutex<HashMap<egui::ViewportId, u64>>,
     frame_depth: Mutex<HashMap<egui::ViewportId, u32>>,
+    /// The layer probes of each viewport that wait for its next frame.
+    layer_probes: Mutex<HashMap<egui::ViewportId, Vec<(Pos2, LayerProbe)>>>,
     next_request_id: AtomicU64,
     frame_count: AtomicU64,
     fixture_epoch: AtomicU64,
@@ -136,6 +153,7 @@ impl Inner {
             scroll_overrides: Mutex::new(HashMap::new()),
             frame_fixture_epochs: Mutex::new(HashMap::new()),
             frame_depth: Mutex::new(HashMap::new()),
+            layer_probes: Mutex::new(HashMap::new()),
             next_request_id: AtomicU64::new(1),
             frame_count: AtomicU64::new(0),
             fixture_epoch: AtomicU64::new(0),
@@ -551,7 +569,7 @@ impl Inner {
     }
 
     pub fn queue_action(&self, viewport_id: egui::ViewportId, action: InputAction) {
-        self.queue_action_with_timing(viewport_id, ActionTiming::Immediate, action);
+        self.queue_action_with_timing(viewport_id, ActionTiming::IMMEDIATE, action);
     }
 
     pub fn queue_action_with_timing(
@@ -565,6 +583,28 @@ impl Inner {
         self.actions
             .queue_action_with_timing(viewport_id, timing, action);
         self.request_repaint_of(viewport_id);
+    }
+
+    /// Ask the next frame of `viewport_id` for the topmost interactable egui
+    /// layer at `pos`, in the logical points of the viewport.
+    pub fn probe_layer_at(&self, viewport_id: egui::ViewportId, pos: Pos2) -> LayerProbe {
+        let probe = LayerProbe::default();
+        lock(&self.layer_probes, "layer probes lock")
+            .entry(viewport_id)
+            .or_default()
+            .push((pos, probe.clone()));
+        self.request_repaint_of(viewport_id);
+        probe
+    }
+
+    /// Answer the layer probes of the viewport of `ctx` from its current
+    /// frame. `ctx.layer_id_at` skips layers that take no input, such as
+    /// tooltips.
+    pub fn answer_layer_probes(&self, ctx: &Context) {
+        let probes = lock(&self.layer_probes, "layer probes lock").remove(&ctx.viewport_id());
+        for (pos, probe) in probes.unwrap_or_default() {
+            *lock(&probe.answer, "layer probe lock") = Some(ctx.layer_id_at(pos.into()));
+        }
     }
 
     pub fn queue_command(&self, viewport_id: egui::ViewportId, command: egui::ViewportCommand) {
@@ -646,6 +686,8 @@ impl Inner {
         lock(&self.animation_baselines, "animation baselines lock")
             .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
         self.frame_timings.retain_live(&live);
+        lock(&self.layer_probes, "layer probes lock")
+            .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
     }
 
     pub fn frame_health(&self, viewport_id: egui::ViewportId) -> Option<FrameHealth> {
@@ -829,7 +871,7 @@ mod tests {
             assert_eq!(inner.actions.drain_actions(viewport_id, 1).len(), 1);
             inner.queue_action_with_timing(
                 viewport_id,
-                ActionTiming::AfterTwoFrames,
+                ActionTiming::after_frames(2),
                 InputAction::Text {
                     text: "pending".to_string(),
                 },

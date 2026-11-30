@@ -22,6 +22,10 @@ use eguidev::{
 use eguidev_runtime::attach as attach_runtime;
 use serde_json::json;
 
+use crate::pointer::PointerSurface;
+
+mod pointer;
+
 /// Shared result type for the demo binary entry point.
 type MainResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -141,6 +145,13 @@ fn demo_fixtures() -> Vec<FixtureSpec> {
             .default(false),
         )
         .tag("layout"),
+        FixtureSpec::new(
+            "pointer.surface",
+            "Replace the root surface with a partly covered row and a drag pad.",
+        )
+        .ready_label("pointer.status", "Fixture: pointer surface")
+        .ready("pointer.pad")
+        .tag("pointer"),
     ]
 }
 
@@ -264,6 +275,8 @@ enum RootSurface {
     Playground,
     /// A viewport-filling scroll area used to exercise the layout gate.
     LayoutGate,
+    /// A partly covered row and a drag pad, for pointer actions.
+    Pointer,
 }
 
 /// Rows rendered by the layout-gate scroll area.
@@ -366,6 +379,8 @@ struct DemoState {
     gate_scroll_state: ScrollAreaState,
     /// Whether the layout gate publishes its deliberate offenders.
     gate_offenders: bool,
+    /// The pointer surface.
+    pointer: PointerSurface,
     /// Total games the analysis pass will process.
     analysis_total: usize,
     /// Games analysed so far. Advances one per frame to model a staged load.
@@ -437,6 +452,7 @@ impl DemoState {
             root_surface: RootSurface::Playground,
             gate_scroll_state: ScrollAreaState::default(),
             gate_offenders: false,
+            pointer: PointerSurface::default(),
             analysis_total: 0,
             analysed: 0,
         }
@@ -489,6 +505,7 @@ impl DemoState {
         self.root_surface = RootSurface::Playground;
         self.gate_scroll_state.reset();
         self.gate_offenders = false;
+        self.pointer = PointerSurface::default();
         self.analysis_total = 0;
         self.analysed = 0;
     }
@@ -570,6 +587,11 @@ impl DemoState {
                 Ok(FixtureResponse::new().value("games", games as i64).ready(
                     FixtureTargetSpec::data("status.summary", "/analysed", games as i64),
                 ))
+            }
+            "pointer.surface" => {
+                self.root_surface = RootSurface::Pointer;
+                self.status = "Fixture: pointer surface".to_string();
+                Ok(FixtureResponse::new())
             }
             "layout.gate" => {
                 let offset = call.params.float("offset");
@@ -1527,6 +1549,13 @@ impl App for DemoApp {
                 // No panel margin, so the scroll area fills the viewport and
                 // its rows carry the viewport clip rect.
                 egui::Frame::NONE.show(ui, |ui| Self::render_layout_gate(&mut s, ui));
+                return;
+            }
+            if s.root_surface == RootSurface::Pointer {
+                let DemoState {
+                    pointer, status, ..
+                } = &mut *s;
+                egui::Frame::central_panel(ui.style()).show(ui, |ui| pointer.render(ui, status));
                 return;
             }
             egui::Frame::central_panel(ui.style()).show(ui, |ui| {

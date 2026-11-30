@@ -53,8 +53,8 @@ script in three ways:
 
 - **Widget state** -- the role, label, value, geometry, and hierarchy of each
   tagged widget, captured at every frame boundary.
-- **Real input** -- clicks, typing, drags, and scrolls, injected into the event
-  loop of the app.
+- **Real input** -- clicks, typing, drags along a path, and scrolls, injected
+  into the event loop of the app.
 - **Waits** -- typed conditions and predicates over live state, plus `settle()`
   for queued work. A bad wait is the main cause of flaky UI automation, so
   eguidev supplies one shared condition model.

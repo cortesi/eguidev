@@ -126,6 +126,12 @@ High-level widget and viewport actions wait for their target and auto-settle. Di
 only to inspect an intentional intermediate state. `scroll_into_view()` leaves the widget ready for
 the next interaction.
 
+A click fails with reason `covered` when another layer covers the center of its target. To click
+the visible part of such a widget, pass `position`, normalized within the widget: the click then
+checks that point instead. A drag jumps straight to its target by default. Pass `via` and `steps`
+for a widget that reads the path, `hold_ms` for a long press, and `hold_end_ms` for a drop target
+that reacts to a dwell.
+
 `Viewport:input(...)` is different: it validates and queues exactly one raw input event without a
 wait or settle. Follow it with an explicit state wait or `vp:settle()` when needed.
 

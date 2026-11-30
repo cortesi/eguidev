@@ -2055,6 +2055,7 @@ fn each_host_function_reads_the_declared_option_fields() {
             r#"button:click({
 timeout_ms = 50, poll_interval_ms = 1, settle = false,
 button = "primary", click_count = 1, modifiers = { ctrl = true },
+position = { x = 0.5, y = 0.5 },
 })"#,
             &[],
         ),
@@ -2078,6 +2079,7 @@ timeout_ms = 50, poll_interval_ms = 1, settle = false, clear = true, enter = tru
             r#"button:drag_relative({ x = 0.5, y = 0.5 }, {
 timeout_ms = 50, poll_interval_ms = 1, settle = false,
 from = { x = 0.5, y = 0.5 }, modifiers = { shift = true },
+via = { { x = 0.2, y = 0.2 } }, steps = 2, hold_ms = 0, hold_end_ms = 0,
 })"#,
             &[],
         ),
@@ -2218,6 +2220,7 @@ timeout_ms = 50, poll_interval_ms = 1, settle = true, animations = false,
             r#"button:drag_to({ x = 1, y = 1 }, {
 timeout_ms = 50, poll_interval_ms = 1, settle = false,
 from = { x = 0.5, y = 0.5 }, modifiers = { shift = true },
+via = { { x = 2, y = 2 } }, steps = 2, hold_ms = 0, hold_end_ms = 0,
 })"#,
             &[],
         ),
@@ -2226,6 +2229,7 @@ from = { x = 0.5, y = 0.5 }, modifiers = { shift = true },
             r#"button:drag_to(field, {
 timeout_ms = 50, poll_interval_ms = 1, settle = false,
 from = { x = 0.5, y = 0.5 }, modifiers = { shift = true },
+via = { { x = 2, y = 2 } }, steps = 2, hold_ms = 0, hold_end_ms = 0,
 })"#,
             &[],
         ),

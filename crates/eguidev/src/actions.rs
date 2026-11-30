@@ -111,32 +111,24 @@ pub struct ActionQueueStats {
 /// Delayed actions start counting at their first drain. Repeated drains with
 /// the same frame number do not shorten the delay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ActionTiming {
-    /// Deliver at the next drain.
-    Immediate,
-    /// Deliver one frame after the next drain.
-    AfterOneFrame,
-    /// Deliver two frames after the next drain.
-    AfterTwoFrames,
-    /// Deliver three frames after the next drain.
-    AfterThreeFrames,
+pub struct ActionTiming {
+    frames: u16,
 }
 
 impl ActionTiming {
-    fn frames(self) -> u8 {
-        match self {
-            Self::Immediate => 0,
-            Self::AfterOneFrame => 1,
-            Self::AfterTwoFrames => 2,
-            Self::AfterThreeFrames => 3,
-        }
+    /// Deliver at the next drain.
+    pub const IMMEDIATE: Self = Self::after_frames(0);
+
+    /// Deliver `frames` frames after the next drain.
+    pub const fn after_frames(frames: u16) -> Self {
+        Self { frames }
     }
 }
 
 /// An input action whose delay begins at its first drain, not an earlier batch.
 struct QueuedAction {
     action: InputAction,
-    frames_left: u8,
+    frames_left: u16,
     last_frame: Option<u64>,
 }
 
@@ -189,7 +181,7 @@ impl ActionQueue {
             viewport_id,
             QueuedAction {
                 action,
-                frames_left: timing.frames(),
+                frames_left: timing.frames,
                 last_frame: None,
             },
         );
@@ -422,21 +414,21 @@ mod tests {
 
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::Immediate,
+            ActionTiming::IMMEDIATE,
             InputAction::Text {
                 text: "current".to_string(),
             },
         );
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::AfterOneFrame,
+            ActionTiming::after_frames(1),
             InputAction::Text {
                 text: "next".to_string(),
             },
         );
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::AfterTwoFrames,
+            ActionTiming::after_frames(2),
             InputAction::Text {
                 text: "later".to_string(),
             },
@@ -473,7 +465,7 @@ mod tests {
         let viewport_id = egui::ViewportId::ROOT;
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::AfterTwoFrames,
+            ActionTiming::after_frames(2),
             InputAction::Text {
                 text: "older".to_string(),
             },
@@ -481,7 +473,7 @@ mod tests {
         assert!(queue.drain_actions(viewport_id, 10).is_empty());
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::AfterOneFrame,
+            ActionTiming::after_frames(1),
             InputAction::Text {
                 text: "newer".to_string(),
             },
@@ -507,7 +499,7 @@ mod tests {
 
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::Immediate,
+            ActionTiming::IMMEDIATE,
             InputAction::Text {
                 text: "typed".to_string(),
             },
@@ -525,14 +517,14 @@ mod tests {
         let viewport_id = egui::ViewportId::ROOT;
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::Immediate,
+            ActionTiming::IMMEDIATE,
             InputAction::Text {
                 text: "now".to_string(),
             },
         );
         queue.queue_action_with_timing(
             viewport_id,
-            ActionTiming::AfterOneFrame,
+            ActionTiming::after_frames(1),
             InputAction::Text {
                 text: "next".to_string(),
             },

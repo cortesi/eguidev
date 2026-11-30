@@ -204,10 +204,10 @@ declare class Widget
     --- Throws `not_found` for a widget that is absent from the latest capture.
     read children: (self: Widget) -> { Widget }
 
-    --- Clicks the widget's interact-rect center. Fails with `not_actionable`
-    --- and reason `covered` when another egui layer covers that point, such
-    --- as a floating card drawn above the widget. Probe occlusion with
-    --- `state().covered` or Viewport:widgets_at.
+    --- Clicks the widget's interact-rect center, or `options.position`. Fails
+    --- with `not_actionable` and reason `covered` when another egui layer
+    --- covers that point, such as a floating card drawn above the widget.
+    --- Probe occlusion with `state().covered` or Viewport:widgets_at.
     read click: (self: Widget, options: ClickOptions?) -> ()
     --- Moves the pointer to the widget. Fails immediately with the same
     --- `covered` reason as click when another egui layer covers the target.
@@ -533,6 +533,11 @@ export type ClickOptions = {
     click_count: number?,
     --- Held down for the click.
     modifiers: Modifiers?,
+    --- Normalized within the widget from 0 to 1. Defaults to the center. The
+    --- click then waits for a visible, enabled widget, and checks on the next
+    --- frame that no other layer covers this point. It can click the visible
+    --- part of a widget whose center another layer covers.
+    position: Vec?,
 }
 
 --- Populated fields use AND. An empty filter includes visible and invisible
@@ -579,6 +584,9 @@ export type TypeTextOptions = {
     enter: boolean?,
 }
 
+--- Each pointer move of a drag takes one frame, and a drag makes at most 240
+--- moves. A drag without a hold queues all of its input at once. A hold first
+--- waits within `timeout_ms` until the app takes the input before it.
 export type DragOptions = {
     timeout_ms: number?,
     poll_interval_ms: number?,
@@ -587,6 +595,20 @@ export type DragOptions = {
     from: Vec?,
     --- Held down for the drag.
     modifiers: Modifiers?,
+    --- Points that the pointer passes in order before the target, at most 16.
+    --- They use the space of the target: viewport-local logical points for
+    --- `drag_to`, and positions normalized within the widget for
+    --- `drag_relative`.
+    via: { Vec }?,
+    --- Pointer moves for each segment of the path, from 1 to 60. Defaults to
+    --- 1, a straight jump to the end of each segment.
+    steps: number?,
+    --- Milliseconds that the button stays down at the start before the first
+    --- move, for a long press that starts a drag.
+    hold_ms: number?,
+    --- Milliseconds that the pointer stays at the end before the release, for
+    --- a drop target that reacts to a dwell.
+    hold_end_ms: number?,
 }
 
 export type ScrollOptions = {

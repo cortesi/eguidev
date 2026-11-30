@@ -241,7 +241,7 @@ pub mod internal {
     }
 
     pub mod registry {
-        pub use crate::registry::{Inner, lock, viewport_id_to_string};
+        pub use crate::registry::{Inner, LayerProbe, lock, viewport_id_to_string};
     }
 
     pub mod tree {

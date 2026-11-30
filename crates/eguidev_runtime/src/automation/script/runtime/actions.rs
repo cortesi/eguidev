@@ -21,6 +21,21 @@ impl ScriptRuntime {
             parse_modifiers(options).map_err(|error| self.type_error(pos, error.message))?;
         let click_count = parse_optional_u8(options, "click_count")
             .map_err(|error| self.type_error(pos, error.message))?;
+        let position = parse_optional_vec2(options, "position")
+            .map_err(|error| self.type_error(pos, error.message))?;
+        let (timeout_ms, poll_interval_ms) = self.action_timeouts(pos, options)?;
+        // Check the settle option before the click, so that a bad value fails
+        // before any input reaches the app.
+        self.action_settle_enabled(pos, options)?;
+        let position = position.map(|position| {
+            (
+                position,
+                WaitBudget {
+                    timeout_ms,
+                    poll_interval_ms,
+                },
+            )
+        });
         self.await_tool(
             pos,
             self.server.action_click(
@@ -29,6 +44,7 @@ impl ScriptRuntime {
                 button,
                 modifiers,
                 click_count,
+                position,
             ),
         )
         .await?;
@@ -50,7 +66,7 @@ impl ScriptRuntime {
         let (timeout_ms, poll_interval_ms) = self.action_timeouts(pos, options)?;
         let confirm = self
             .action_settle_enabled(pos, options)?
-            .then_some(HoverConfirm {
+            .then_some(WaitBudget {
                 timeout_ms,
                 poll_interval_ms,
             });
@@ -140,6 +156,37 @@ impl ScriptRuntime {
             .await
     }
 
+    /// Parse the path, hold, modifier, and wait options of a drag.
+    fn drag_shape(
+        &self,
+        pos: ScriptPosition,
+        options: Option<&Map<String, Value>>,
+    ) -> ScriptResult<DragShape> {
+        let type_error = |error: ScriptErrorInfo| self.type_error(pos, error.message);
+        let via = match map_value(options, "via") {
+            None => Vec::new(),
+            Some(Value::Array(points)) => points
+                .iter()
+                .map(|point| parse_vec2(point).map_err(type_error))
+                .collect::<ScriptResult<_>>()?,
+            // Luau sends an empty table as an empty object.
+            Some(Value::Object(map)) if map.is_empty() => Vec::new(),
+            Some(_) => return Err(self.type_error(pos, "via must be a list of points")),
+        };
+        let (timeout_ms, poll_interval_ms) = self.action_timeouts(pos, options)?;
+        Ok(DragShape {
+            via,
+            steps: parse_optional_u32(options, "steps").map_err(type_error)?,
+            hold_ms: parse_optional_u64(options, "hold_ms").map_err(type_error)?,
+            hold_end_ms: parse_optional_u64(options, "hold_end_ms").map_err(type_error)?,
+            modifiers: parse_modifiers(options)
+                .map_err(type_error)?
+                .unwrap_or_default(),
+            timeout_ms,
+            poll_interval_ms,
+        })
+    }
+
     pub(in super::super) async fn action_drag(
         &self,
         pos: ScriptPosition,
@@ -151,17 +198,11 @@ impl ScriptRuntime {
         let to = parse_pos2(to).map_err(|error| self.type_error(pos, error.message))?;
         let from = parse_optional_vec2(options, "from")
             .map_err(|error| self.type_error(pos, error.message))?;
-        let modifiers =
-            parse_modifiers(options).map_err(|error| self.type_error(pos, error.message))?;
+        let shape = self.drag_shape(pos, options)?;
         self.await_tool(
             pos,
-            self.server.action_drag(
-                Some(action_viewport_id.clone()),
-                target,
-                from,
-                to,
-                modifiers,
-            ),
+            self.server
+                .action_drag(Some(action_viewport_id.clone()), target, from, to, shape),
         )
         .await?;
         self.finish_action(pos, options, Some(action_viewport_id))
@@ -179,8 +220,7 @@ impl ScriptRuntime {
         let to = parse_vec2(to).map_err(|error| self.type_error(pos, error.message))?;
         let from = parse_optional_vec2(options, "from")
             .map_err(|error| self.type_error(pos, error.message))?;
-        let modifiers =
-            parse_modifiers(options).map_err(|error| self.type_error(pos, error.message))?;
+        let shape = self.drag_shape(pos, options)?;
         self.await_tool(
             pos,
             self.server.action_drag_relative(
@@ -188,7 +228,7 @@ impl ScriptRuntime {
                 target,
                 from,
                 to,
-                modifiers,
+                shape,
             ),
         )
         .await?;
@@ -207,8 +247,7 @@ impl ScriptRuntime {
         let to = parse_widget_ref(to).map_err(|error| self.type_error(pos, error.message))?;
         let start = parse_optional_vec2(options, "from")
             .map_err(|error| self.type_error(pos, error.message))?;
-        let modifiers =
-            parse_modifiers(options).map_err(|error| self.type_error(pos, error.message))?;
+        let shape = self.drag_shape(pos, options)?;
         self.await_tool(
             pos,
             self.server.action_drag_to_widget(
@@ -216,7 +255,7 @@ impl ScriptRuntime {
                 from,
                 start,
                 to,
-                modifiers,
+                shape,
             ),
         )
         .await?;

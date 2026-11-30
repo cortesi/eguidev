@@ -294,7 +294,7 @@ async fn action_drag_relative_updates_slider_value() {
             widget_ref_id("slider"),
             Some(Vec2 { x: 0.2, y: 0.5 }),
             Vec2 { x: 0.8, y: 0.5 },
-            None,
+            DragShape::default(),
         )
         .await
         .expect("drag relative");
@@ -500,7 +500,7 @@ async fn action_click_rejects_invisible_widget() {
     inner.widgets.finalize_registry(viewport_id);
 
     let error = server
-        .action_click(None, widget_ref_id("hidden"), None, None, None)
+        .action_click(None, widget_ref_id("hidden"), None, None, None, None)
         .await
         .expect_err("hidden widget should not be clicked");
 
@@ -534,7 +534,7 @@ async fn action_click_rejects_fully_clipped_widget() {
     inner.widgets.finalize_registry(viewport_id);
 
     let error = server
-        .action_click(None, widget_ref_id("clipped"), None, None, None)
+        .action_click(None, widget_ref_id("clipped"), None, None, None, None)
         .await
         .expect_err("fully clipped widget should not be clicked");
 
@@ -563,7 +563,7 @@ async fn action_click_rejects_covered_widget() {
     inner.widgets.finalize_registry(viewport_id);
 
     let error = server
-        .action_click(None, widget_ref_id("covered"), None, None, None)
+        .action_click(None, widget_ref_id("covered"), None, None, None, None)
         .await
         .expect_err("a covered widget should not be clicked");
 
@@ -1115,7 +1115,7 @@ async fn action_click_click_count_queues_multiple_clicks() {
     inner.widgets.finalize_registry(viewport_id);
 
     server
-        .action_click(None, widget_ref_id("click"), None, None, Some(2))
+        .action_click(None, widget_ref_id("click"), None, None, Some(2), None)
         .await
         .expect("action click");
 
@@ -1149,7 +1149,7 @@ async fn action_click_can_succeed_without_widget_state_change() {
         .resolve_widget(&inner.viewports, None, &widget_ref_id("status"))
         .expect("status before");
     server
-        .action_click(None, widget_ref_id("status"), None, None, None)
+        .action_click(None, widget_ref_id("status"), None, None, None, None)
         .await
         .expect("action click");
 
@@ -1289,7 +1289,7 @@ async fn action_hover_queues_pointer_move_and_waits_for_arrival() {
             widget_ref_id("hover"),
             None,
             Some(0),
-            Some(HoverConfirm {
+            Some(WaitBudget {
                 timeout_ms: Some(500),
                 poll_interval_ms: Some(1),
             }),
@@ -1355,7 +1355,7 @@ async fn action_hover_fails_when_the_pointer_never_arrives() {
             widget_ref_id("hover"),
             None,
             Some(0),
-            Some(HoverConfirm {
+            Some(WaitBudget {
                 timeout_ms: Some(20),
                 poll_interval_ms: Some(1),
             }),
@@ -1599,4 +1599,133 @@ async fn action_key_enter_surrenders_focus_on_singleline() {
         enter_detected,
         "Enter key should cause lost_focus + key_pressed(Enter)"
     );
+}
+
+/// Render a row whose center a floating card covers. The card starts at x 60,
+/// so the left part of the row stays uncovered.
+fn run_covered_row_frame(devmcp: &DevMcp, ctx: &egui::Context) {
+    let raw_input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(400.0, 300.0),
+        )),
+        ..Default::default()
+    };
+    discard_output(ctx.run_ui(raw_input, |ui| {
+        let pass_context = ui.ctx().clone();
+        let _guard = FrameGuard::new(devmcp, &pass_context);
+        let row = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(200.0, 40.0));
+        let response = ui.interact(row, egui::Id::unique("row"), egui::Sense::click());
+        eguidev::track_response(
+            "row",
+            &response,
+            WidgetMeta {
+                role: WidgetRoleMeta::Plain(WidgetRole::Button),
+                visible: true,
+                ..Default::default()
+            },
+        );
+        egui::Area::new(egui::Id::unique("card"))
+            .fixed_pos(egui::pos2(60.0, 0.0))
+            .show(&pass_context, |ui| {
+                ui.allocate_space(egui::vec2(200.0, 100.0));
+            });
+    }));
+}
+
+#[tokio::test]
+async fn a_click_at_a_position_checks_that_point_for_cover() {
+    let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+    let inner = devmcp.inner_arc().expect("attached inner");
+    let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
+    let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
+    let ctx = egui::Context::default();
+    // egui hides a new area for its first frame, so the card covers the row
+    // from the third frame on.
+    for _ in 0..3 {
+        run_covered_row_frame(&devmcp, &ctx);
+    }
+    let row = resolve_widget(&inner, None, &widget_ref_id("row")).expect("row");
+    assert!(row.covered, "the card covers the center of the row");
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (frame_devmcp, frame_ctx, frame_stop) = (devmcp.clone(), ctx.clone(), Arc::clone(&stop));
+    tokio::spawn(async move {
+        while !frame_stop.load(AtomicOrdering::Acquire) {
+            run_covered_row_frame(&frame_devmcp, &frame_ctx);
+            yield_now().await;
+        }
+    });
+    let wait = WaitBudget {
+        timeout_ms: Some(2_000),
+        poll_interval_ms: Some(1),
+    };
+    let click_at = |x| {
+        server.action_click(
+            None,
+            widget_ref_id("row"),
+            None,
+            None,
+            None,
+            Some((Vec2 { x, y: 0.5 }, wait)),
+        )
+    };
+    let edge = click_at(0.1).await;
+    let center = click_at(0.5).await;
+    stop.store(true, AtomicOrdering::Release);
+
+    edge.expect("the left edge of the row is uncovered");
+    let error = center.expect_err("the card covers the center");
+    assert_eq!(error.code, ErrorCode::NotActionable.as_str());
+    let details = error
+        .structured
+        .as_ref()
+        .and_then(|value| value.get("error"))
+        .and_then(|error| error.get("details"))
+        .expect("details");
+    assert_eq!(details["reason"], "covered");
+}
+
+#[tokio::test]
+async fn a_click_position_outside_the_clip_is_refused() {
+    let inner = Arc::new(Inner::new());
+    let server = DevMcpServer::new(Arc::clone(&inner));
+    let viewport_id = egui::ViewportId::ROOT;
+    let mut entry = make_entry("clipped", 1, WidgetRole::Button);
+    entry.layout = Some(WidgetLayout {
+        desired_size: Vec2 { x: 10.0, y: 10.0 },
+        actual_size: Vec2 { x: 10.0, y: 10.0 },
+        clip_rect: Rect {
+            min: Pos2 { x: 0.0, y: 0.0 },
+            max: Pos2 { x: 5.0, y: 10.0 },
+        },
+        clipped: true,
+        overflow: false,
+        available_rect: entry.rect,
+        visible_fraction: 0.5,
+        text: None,
+    });
+    inner.widgets.clear_registry(viewport_id);
+    inner.widgets.record_widget(viewport_id, entry);
+    inner.widgets.finalize_registry(viewport_id);
+
+    let error = server
+        .action_click(
+            None,
+            widget_ref_id("clipped"),
+            None,
+            None,
+            None,
+            Some((Vec2 { x: 0.9, y: 0.5 }, WaitBudget::default())),
+        )
+        .await
+        .expect_err("the clip hides the click position");
+    let details = error
+        .structured
+        .as_ref()
+        .and_then(|value| value.get("error"))
+        .and_then(|error| error.get("details"))
+        .expect("details");
+    assert_eq!(details["reason"], "invisible_interaction");
+    assert!(!inner.actions.has_pending_actions(viewport_id));
 }

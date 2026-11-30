@@ -333,6 +333,10 @@ impl DevMcpServer {
     }
 
     /// Queue a click on a widget without verifying resulting UI state.
+    ///
+    /// A click at a normalized `position` replaces the coverage check of the
+    /// center with a check of that point on the UI thread, so a script can
+    /// click the visible part of a widget that another layer partly covers.
     pub(super) async fn action_click(
         &self,
         viewport_id: Option<String>,
@@ -340,10 +344,8 @@ impl DevMcpServer {
         button: Option<PointerButton>,
         modifiers: Option<Modifiers>,
         click_count: Option<u8>,
+        position: Option<(Vec2, WaitBudget)>,
     ) -> ToolResult<()> {
-        let (widget, viewport_id) =
-            self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
-        let pos = widget.interact_rect.center();
         let modifiers = modifiers.unwrap_or_default();
         let button = button.unwrap_or(PointerButton::Primary);
         let click_count = click_count.unwrap_or(1);
@@ -354,17 +356,107 @@ impl DevMcpServer {
             )
             .into());
         }
-        let pointer_button = egui_pointer_button(button);
+        let (widget, viewport_id, pos) = match position {
+            None => {
+                let (widget, viewport_id) =
+                    self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
+                let pos = widget.interact_rect.center();
+                (widget, viewport_id, pos)
+            }
+            Some((position, wait)) => {
+                self.resolve_click_point(viewport_id.as_deref(), &target, position, wait)
+                    .await?
+            }
+        };
         log_pointer_cover(&self.inner, viewport_id, pos, &widget.id);
         queue_click(
             &self.inner,
             viewport_id,
             pos,
-            pointer_button,
+            egui_pointer_button(button),
             modifiers,
             click_count,
         );
         Ok(())
+    }
+
+    /// Resolve the point of a click at a normalized `position` within the
+    /// target, and check on the next frame of its viewport that no other egui
+    /// layer claims that point.
+    async fn resolve_click_point(
+        &self,
+        viewport_name: Option<&str>,
+        target: &WidgetRef,
+        position: Vec2,
+        wait: WaitBudget,
+    ) -> ToolResult<(WidgetRegistryEntry, egui::ViewportId, Pos2)> {
+        let (widget, viewport_id) = resolve_widget_and_viewport(&self.inner, viewport_name, target)?;
+        if let Some(error) = invisible_interaction_error(&self.inner, &widget, viewport_id) {
+            return Err(error.into());
+        }
+        let pos = resolve_relative_pos(widget.interact_rect, position)?;
+        let refuse = |reason, cause, hint| {
+            refused_interaction_error(&self.inner, &widget, viewport_id, reason, cause, hint)
+        };
+        if widget
+            .layout
+            .as_ref()
+            .is_some_and(|layout| !point_in_rect(pos, layout.clip_rect))
+        {
+            return Err(refuse(
+                "invisible_interaction",
+                "the click position is clipped",
+                INTERACTION_READY_HINT,
+            )
+            .into());
+        }
+        let probe = self.inner.probe_layer_at(viewport_id, pos);
+        let (timeout_ms, poll_interval_ms) =
+            super::wait::parameters(wait.timeout_ms, wait.poll_interval_ms);
+        let (answered, layer, elapsed_ms, observation) = wait_until_condition(
+            &self.inner,
+            timeout_ms,
+            poll_interval_ms,
+            Some(viewport_id),
+            None,
+            || async {
+                let answer = probe.answer();
+                Ok::<_, ToolError>((answer.is_some(), answer.flatten()))
+            },
+        )
+        .await?;
+        if !answered {
+            return Err(ToolError::new(
+                ErrorCode::Timeout,
+                wait_timeout_message(
+                    format!(
+                        "Timed out after {timeout_ms}ms waiting for a frame to check the click \
+                         position of {:?}",
+                        widget.id
+                    ),
+                    &observation,
+                ),
+            )
+            .with_details(wait_timeout_details(
+                "click_position",
+                elapsed_ms,
+                Some(&widget),
+                viewport_snapshot_for(&self.inner, viewport_id).as_ref(),
+                None,
+                None,
+                &observation,
+            ))
+            .into());
+        }
+        if layer.is_some_and(|layer| layer != widget.layer_id) {
+            return Err(refuse(
+                "covered",
+                "another layer covers the click position",
+                COVERED_HINT,
+            )
+            .into());
+        }
+        Ok((widget, viewport_id, pos))
     }
 
     /// Hover over a widget without clicking.
@@ -381,7 +473,7 @@ impl DevMcpServer {
         target: WidgetRef,
         position: Option<Vec2>,
         duration_ms: Option<u64>,
-        confirm: Option<HoverConfirm>,
+        confirm: Option<WaitBudget>,
     ) -> ToolResult<()> {
         let viewport_name = viewport_id;
         let (widget, viewport_id) =
@@ -417,7 +509,7 @@ impl DevMcpServer {
         target: &WidgetRef,
         widget: &WidgetRegistryEntry,
         position: Option<Vec2>,
-        confirm: HoverConfirm,
+        confirm: WaitBudget,
     ) -> ToolResult<()> {
         let (timeout_ms, poll_interval_ms) =
             super::wait::parameters(confirm.timeout_ms, confirm.poll_interval_ms);
@@ -493,7 +585,7 @@ impl DevMcpServer {
             if queue_for_next_frame {
                 self.inner.queue_action_with_timing(
                     viewport_id,
-                    ActionTiming::AfterOneFrame,
+                    ActionTiming::after_frames(1),
                     action,
                 );
             } else {
@@ -550,42 +642,33 @@ impl DevMcpServer {
         target: WidgetRef,
         from: Option<Vec2>,
         to: Pos2,
-        modifiers: Option<Modifiers>,
+        shape: DragShape,
     ) -> ToolResult<()> {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
         let start = drag_start(&widget, from)?;
-        queue_drag(
-            &self.inner,
-            viewport_id,
-            start,
-            to,
-            modifiers.unwrap_or_default(),
-        );
-        Ok(())
+        let path = shape.path(start, to, viewport_point)?;
+        self.run_drag(viewport_id, path).await
     }
 
-    /// Drag within a widget using relative coordinates (0..1).
+    /// Drag within a widget using relative coordinates (0..1). The `via`
+    /// points of the shape are relative too.
     pub(super) async fn action_drag_relative(
         &self,
         viewport_id: Option<String>,
         target: WidgetRef,
         from: Option<Vec2>,
         to: Vec2,
-        modifiers: Option<Modifiers>,
+        shape: DragShape,
     ) -> ToolResult<()> {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
         let start = drag_start(&widget, from)?;
         let end = resolve_relative_pos(widget.interact_rect, to)?;
-        queue_drag(
-            &self.inner,
-            viewport_id,
-            start,
-            end,
-            modifiers.unwrap_or_default(),
-        );
-        Ok(())
+        let path = shape.path(start, end, |point| {
+            resolve_relative_pos(widget.interact_rect, point)
+        })?;
+        self.run_drag(viewport_id, path).await
     }
 
     /// Drag from one widget to another's center.
@@ -595,7 +678,7 @@ impl DevMcpServer {
         from: WidgetRef,
         start: Option<Vec2>,
         to: WidgetRef,
-        modifiers: Option<Modifiers>,
+        shape: DragShape,
     ) -> ToolResult<()> {
         let viewport_id = viewport_id.as_deref();
         let (from_widget, from_viewport) = self.resolve_widget_for_pointer(viewport_id, &from)?;
@@ -607,17 +690,10 @@ impl DevMcpServer {
             )
             .into());
         }
-        let viewport_id = from_viewport;
         let start = drag_start(&from_widget, start)?;
         let end = to_widget.interact_rect.center();
-        queue_drag(
-            &self.inner,
-            viewport_id,
-            start,
-            end,
-            modifiers.unwrap_or_default(),
-        );
-        Ok(())
+        let path = shape.path(start, end, viewport_point)?;
+        self.run_drag(from_viewport, path).await
     }
 
     /// Scroll a scroll area.
@@ -782,9 +858,10 @@ pub(super) struct AppliedScroll {
     pub(super) offset: Vec2,
 }
 
-/// Wait policy for confirming that a hover reached its target.
+/// The wait of a pointer action: the confirmation that a hover reached its
+/// target, or the check of the point of a click.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct HoverConfirm {
+pub(super) struct WaitBudget {
     /// Wait budget, or the default wait timeout.
     pub(super) timeout_ms: Option<u64>,
     /// Poll interval, or the default poll interval.

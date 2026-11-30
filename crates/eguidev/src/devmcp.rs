@@ -637,6 +637,7 @@ impl DevMcp {
         }
         inner.widgets.apply_accessibility(viewport_id, ctx);
         inner.widgets.finalize_registry(viewport_id);
+        inner.answer_layer_probes(ctx);
         let next_frame = inner.frame_count() + 1;
         let fixture_epoch = inner
             .finish_frame_fixture_epoch(viewport_id)

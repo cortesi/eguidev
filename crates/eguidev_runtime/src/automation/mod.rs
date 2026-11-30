@@ -54,6 +54,7 @@ const WIDGET_SAMPLE_GRID_INSET: f32 = 1.0;
 mod action;
 mod capture;
 mod diagnostic;
+mod drag;
 mod fixture;
 mod layout;
 mod query;
@@ -65,7 +66,8 @@ mod wait;
 
 #[cfg(test)]
 use action::pointer_ready;
-use action::{HoverConfirm, interaction_ready};
+use action::{WaitBudget, interaction_ready};
+use drag::{DragShape, viewport_point};
 use capture::{
     ScreenshotFormat, ScreenshotOptions, capture_native_screenshot, capture_screenshot,
     resolve_screenshot_viewport, viewport_frame,

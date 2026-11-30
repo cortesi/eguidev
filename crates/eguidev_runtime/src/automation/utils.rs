@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::time::sleep;
 
 use crate::{
-    actions::{ActionQueueStats, ActionTiming, InputAction},
+    actions::{ActionQueueStats, InputAction},
     automation::types::OverlayDebugOptionsInput,
     error::{ErrorCode, ToolError},
     overlay::{OverlayDebugOptions, parse_color},
@@ -247,47 +247,6 @@ pub fn queue_primary_click(inner: &Inner, viewport_id: egui::ViewportId, pos: Po
         PointerButton::Primary,
         Modifiers::default(),
         1,
-    );
-}
-
-pub fn queue_drag(
-    inner: &Inner,
-    viewport_id: egui::ViewportId,
-    start: Pos2,
-    end: Pos2,
-    modifiers: Modifiers,
-) {
-    // Land the pointer a frame before pressing. egui reports the whole jump
-    // from wherever the pointer was as this frame's pointer delta, and a
-    // widget that accumulates drag_delta() would take that jump as part of the
-    // drag if the button went down in the same frame.
-    inner.queue_action(viewport_id, InputAction::PointerMove { pos: start });
-    inner.queue_action_with_timing(
-        viewport_id,
-        ActionTiming::AfterOneFrame,
-        InputAction::PointerButton {
-            pos: start,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers,
-        },
-    );
-    // A frame carrying only the end movement, so egui reports the drag delta
-    // before the release.
-    inner.queue_action_with_timing(
-        viewport_id,
-        ActionTiming::AfterTwoFrames,
-        InputAction::PointerMove { pos: end },
-    );
-    inner.queue_action_with_timing(
-        viewport_id,
-        ActionTiming::AfterThreeFrames,
-        InputAction::PointerButton {
-            pos: end,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers,
-        },
     );
 }
 
@@ -870,56 +829,6 @@ pub(super) fn merge_missing_widget_search(details: &mut Value, error: &ToolError
 mod tests {
     use super::*;
     use crate::types::{RoleState, WidgetRange};
-
-    /// Describe one queued action for an order assertion.
-    fn describe(action: &InputAction) -> String {
-        match action {
-            InputAction::PointerMove { pos } => format!("move {} {}", pos.x, pos.y),
-            InputAction::PointerButton { pressed, .. } => {
-                if *pressed {
-                    "press".to_string()
-                } else {
-                    "release".to_string()
-                }
-            }
-            _ => "other".to_string(),
-        }
-    }
-
-    #[test]
-    fn queue_drag_lands_the_pointer_a_frame_before_pressing() {
-        let inner = Inner::new();
-        let viewport_id = egui::ViewportId::ROOT;
-        let start = Pos2 { x: 10.0, y: 20.0 };
-        let end = Pos2 { x: 40.0, y: 20.0 };
-        assert!(inner.actions.drain_actions(viewport_id, 0).is_empty());
-        queue_drag(&inner, viewport_id, start, end, Modifiers::default());
-
-        // One stage drains per frame. The press must not share a frame with the
-        // move that lands the pointer, or the whole jump from wherever the
-        // pointer was reads as part of the drag.
-        let frames = (1..5)
-            .map(|frame| {
-                inner
-                    .actions
-                    .drain_actions(viewport_id, frame)
-                    .iter()
-                    .map(describe)
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            frames,
-            vec![
-                vec!["move 10 20".to_string()],
-                vec!["press".to_string()],
-                vec!["move 40 20".to_string()],
-                vec!["release".to_string()],
-            ]
-        );
-        assert!(!inner.actions.has_pending_actions(viewport_id));
-    }
 
     fn widget(role: WidgetRole, value: Option<WidgetValue>) -> WidgetRegistryEntry {
         WidgetRegistryEntry {
