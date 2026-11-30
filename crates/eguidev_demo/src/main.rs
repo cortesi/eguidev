@@ -147,7 +147,8 @@ fn demo_fixtures() -> Vec<FixtureSpec> {
         .tag("layout"),
         FixtureSpec::new(
             "pointer.surface",
-            "Replace the root surface with a partly covered row and a drag pad.",
+            "Replace the root surface with a partly covered row and a drag pad, and close the \
+             secondary viewport.",
         )
         .ready_label("pointer.status", "Fixture: pointer surface")
         .ready("pointer.pad")
@@ -590,6 +591,8 @@ impl DemoState {
             }
             "pointer.surface" => {
                 self.root_surface = RootSurface::Pointer;
+                // Without a child viewport, a minimized root runs no frames.
+                self.show_secondary = false;
                 self.status = "Fixture: pointer surface".to_string();
                 Ok(FixtureResponse::new())
             }

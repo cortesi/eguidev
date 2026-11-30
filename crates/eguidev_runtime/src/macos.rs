@@ -689,24 +689,11 @@ fn deactivate_application() {
 }
 
 fn reevaluate_live_windows() -> usize {
-    // SAFETY: this function is called only on the AppKit main thread. The
-    // delegate selector is checked before it is invoked.
-    unsafe {
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        if app.is_null() {
-            return 0;
-        }
-        let windows: *mut AnyObject = msg_send![app, windows];
-        if windows.is_null() {
-            return 0;
-        }
-        let count: usize = msg_send![windows, count];
-        let mut reevaluated = 0;
-        for index in 0..count {
-            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
-            if window.is_null() {
-                continue;
-            }
+    let mut reevaluated = 0;
+    for window in app_windows() {
+        // SAFETY: this function is called only on the AppKit main thread. The
+        // delegate selector is checked before it is invoked.
+        unsafe {
             let delegate: *mut AnyObject = msg_send![window, delegate];
             if delegate.is_null() {
                 continue;
@@ -718,8 +705,47 @@ fn reevaluate_live_windows() -> usize {
                 let _: () = msg_send![delegate, windowDidChangeOcclusionState: ptr::null_mut::<AnyObject>()];
             }
         }
-        reevaluated
     }
+    reevaluated
+}
+
+/// The windows of this process, in the order of AppKit. Call it only on the
+/// AppKit main thread.
+fn app_windows() -> Vec<*mut AnyObject> {
+    // SAFETY: the callers run on the AppKit main thread, and each pointer is
+    // checked before use.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return Vec::new();
+        }
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![windows, count];
+        (0..count)
+            .map(|index| msg_send![windows, objectAtIndex: index])
+            .filter(|window: &*mut AnyObject| !window.is_null())
+            .collect()
+    }
+}
+
+/// Whether the window of this process titled `title` is minimized, read from
+/// AppKit on the main thread. `None` when no window has that title.
+///
+/// eframe runs no frames for a minimized window, so the viewport snapshot,
+/// which a frame records, cannot show this.
+pub async fn window_minimized(title: String) -> Result<Option<bool>, String> {
+    run_on_main(move || {
+        app_windows()
+            .into_iter()
+            // SAFETY: `app_windows` runs on the main thread and returns live
+            // windows.
+            .find(|window| unsafe { window_title(*window) }.as_deref() == Some(title.as_str()))
+            .map(|window| unsafe { window_is_minimized(window) })
+    })
+    .await
 }
 
 fn activation_policy_name(policy: i64) -> String {

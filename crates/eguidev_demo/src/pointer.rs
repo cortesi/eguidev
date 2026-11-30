@@ -47,6 +47,13 @@ impl PointerSurface {
         self.render_covered_row(ui, status);
         ui.add_space(24.0);
         self.render_drag_pad(ui);
+        ui.add_space(24.0);
+        // A minimized window runs no frames, so a script cannot restore it.
+        // Use this only in a manual check of the minimized-window error.
+        if ui.dev_button("pointer.minimize", "Minimize").clicked() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
     }
 
     /// A wide row and a floating card over its center and right side. Only the

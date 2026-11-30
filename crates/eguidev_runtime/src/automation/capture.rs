@@ -272,6 +272,15 @@ async fn capture_screenshot_state(
         )
         .with_details(screenshot_error_details(inner, runtime, viewport_id)));
     }
+    // A viewport that renders no frame cannot send the screenshot command,
+    // which a frame sends. Fail at once when the platform reports why: the
+    // window is minimized. A frame that is only slow still gets the full
+    // screenshot deadline.
+    if event_loop_ready.is_err() && viewport_window_minimized(inner, viewport_id).await {
+        let mut details = screenshot_error_details(inner, runtime, viewport_id);
+        details["reason"] = json!("minimized");
+        return Err(ToolError::new(ErrorCode::NotActionable, MINIMIZED_DIAGNOSIS).with_details(details));
+    }
 
     let start_frame = viewport_frame(inner, viewport_id);
     let request_id = inner.next_request_id();

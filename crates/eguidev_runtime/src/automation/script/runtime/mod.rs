@@ -27,7 +27,8 @@ use super::{
         MAX_SAMPLE_GRID_COUNT, OverlayDebugOptionsInput, SCROLL_STABILITY_TOLERANCE,
         ScreenshotFormat, ScreenshotOptions, ToolError, capture_native_screenshot,
         capture_screenshot, collect_widget_list, interaction_ready, parse_key_combo,
-        resolve_screenshot_viewport, resolve_widget_and_viewport, viewport_snapshot_for,
+        MINIMIZED_DIAGNOSIS, resolve_screenshot_viewport, resolve_widget_and_viewport,
+        viewport_snapshot_for, viewport_window_minimized,
         wait_timeout_details, wait_timeout_message, widget_wait_timeout_message,
         with_widget_target,
     },
@@ -251,7 +252,7 @@ impl ScriptRuntime {
         .extend(sequences);
     }
 
-    fn diagnostic_barrier_error(&self, pending: &[String]) -> ScriptErrorInfo {
+    async fn diagnostic_barrier_error(&self, pending: &[String]) -> ScriptErrorInfo {
         let completions = pending
             .iter()
             .map(|viewport_id| {
@@ -271,18 +272,31 @@ impl ScriptRuntime {
                 )
             })
             .collect::<serde_json::Map<_, _>>();
+        let mut minimized = Vec::new();
+        for viewport_id in pending {
+            if let Ok(resolved) = resolve_viewport_id(&self.server.inner, Some(viewport_id.clone()))
+                && viewport_window_minimized(&self.server.inner, resolved).await
+            {
+                minimized.push(viewport_id.clone());
+            }
+        }
+        let mut message = format!(
+            "Timed out waiting for completed egui diagnostic output from {}",
+            pending.join(", ")
+        );
+        if !minimized.is_empty() {
+            message = format!("{message}. {MINIMIZED_DIAGNOSIS}");
+        }
         ScriptErrorInfo {
             error_type: "timeout".to_string(),
-            message: format!(
-                "Timed out waiting for completed egui diagnostic output from {}",
-                pending.join(", ")
-            ),
+            message,
             location: None,
             backtrace: None,
             code: Some("diagnostic_barrier_timeout".to_string()),
             details: Some(serde_json::json!({
                 "pending_viewports": pending,
                 "last_completions": completions,
+                "minimized_viewports": minimized,
             })),
         }
     }
@@ -343,10 +357,10 @@ impl ScriptRuntime {
                         .checked_duration_since(Instant::now())
                         .unwrap_or_default();
                     if remaining.is_zero() {
-                        return Err(self.diagnostic_barrier_error(&pending));
+                        return Err(self.diagnostic_barrier_error(&pending).await);
                     }
                     if timeout(remaining, notified).await.is_err() {
-                        return Err(self.diagnostic_barrier_error(&pending));
+                        return Err(self.diagnostic_barrier_error(&pending).await);
                     }
                 }
                 None => notified.await,

@@ -9,6 +9,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::time::sleep;
 
+#[cfg(target_os = "macos")]
+use crate::macos::window_minimized;
 use crate::{
     actions::{ActionQueueStats, InputAction},
     automation::types::OverlayDebugOptionsInput,
@@ -30,6 +32,10 @@ const NO_TARGET_FRAMES_DIAGNOSIS: &str = "No target viewport frames were observe
 /// What a timeout message advises when the target viewport rendered no frame.
 const NO_TARGET_FRAMES_HINT: &str = "Ensure the app wraps rendered frames in FrameGuard, leaves \
      runtime keep-alive enabled, and uses Renderer::Glow when backend idle stalls matter.";
+/// The cause of a wait or capture without frames when the window is minimized.
+pub const MINIMIZED_DIAGNOSIS: &str = "The window of the target viewport is minimized. eframe \
+     runs no frames for a minimized window, so no screenshot, wait, or input can complete until \
+     the window is restored.";
 
 #[derive(Debug, Clone)]
 pub struct WaitObservationStart {
@@ -52,6 +58,21 @@ pub struct WaitObservation {
     pub stalled: bool,
     pub diagnosis: Option<String>,
     pub action_queue: Option<WaitActionObservation>,
+    /// Whether the platform reports the window of the target viewport
+    /// minimized, read live after a wait that observed no frames.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_minimized: Option<bool>,
+}
+
+impl WaitObservation {
+    /// Record the live minimized state of the window of the target viewport,
+    /// which explains a wait that observed no frames.
+    fn note_window_minimized(&mut self, minimized: bool) {
+        self.window_minimized = Some(minimized);
+        if minimized {
+            self.diagnosis = Some(MINIMIZED_DIAGNOSIS.to_string());
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,6 +152,7 @@ impl WaitObservationStart {
             stalled,
             diagnosis,
             action_queue,
+            window_minimized: None,
         }
     }
 }
@@ -166,7 +188,9 @@ fn action_diagnosis(
 
 pub fn wait_timeout_message(message: impl AsRef<str>, observation: &WaitObservation) -> String {
     let message = message.as_ref();
-    if observation.frames_observed == Some(0) {
+    if observation.window_minimized == Some(true) {
+        format!("{MINIMIZED_DIAGNOSIS} {message}")
+    } else if observation.frames_observed == Some(0) {
         format!("{NO_TARGET_FRAMES_DIAGNOSIS} {NO_TARGET_FRAMES_HINT} {message}")
     } else if let Some(diagnosis) = observation.diagnosis.as_deref() {
         format!("{message} Diagnosis: {diagnosis}")
@@ -572,12 +596,36 @@ where
         }
     }
     let elapsed_ms = start.elapsed().as_millis() as u64;
-    Ok((
-        false,
-        last_state,
-        elapsed_ms,
-        observation_start.finish(inner),
-    ))
+    let mut observation = observation_start.finish(inner);
+    if observation.frames_observed == Some(0)
+        && let Some(viewport_id) = target_viewport_id
+    {
+        observation.note_window_minimized(viewport_window_minimized(inner, viewport_id).await);
+    }
+    Ok((false, last_state, elapsed_ms, observation))
+}
+
+/// Whether the platform reports the window of `viewport_id` minimized. The
+/// viewport snapshot cannot show this, since a frame records it and eframe
+/// runs no frames for a minimized window, so this reads AppKit live.
+#[cfg(target_os = "macos")]
+pub async fn viewport_window_minimized(inner: &Inner, viewport_id: egui::ViewportId) -> bool {
+    let Some(title) = viewport_snapshot_for(inner, viewport_id).and_then(|snapshot| snapshot.title)
+    else {
+        return false;
+    };
+    window_minimized(title)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+/// Whether the platform reports the window of `viewport_id` minimized. This
+/// platform offers no live state, so the answer is always false.
+#[cfg(not(target_os = "macos"))]
+pub async fn viewport_window_minimized(_inner: &Inner, _viewport_id: egui::ViewportId) -> bool {
+    false
 }
 
 pub fn validate_widget_value(
@@ -872,7 +920,22 @@ mod tests {
             stalled: frames_observed == Some(0),
             diagnosis: diagnosis.map(str::to_string),
             action_queue: None,
+            window_minimized: None,
         }
+    }
+
+    #[test]
+    fn a_minimized_window_explains_a_wait_without_frames() {
+        let mut observation = wait_observation(Some(0), None);
+        observation.note_window_minimized(true);
+        let message = wait_timeout_message("Timed out.", &observation);
+        assert!(message.starts_with(MINIMIZED_DIAGNOSIS), "{message}");
+        assert!(!message.contains("FrameGuard"), "{message}");
+        assert_eq!(observation.diagnosis.as_deref(), Some(MINIMIZED_DIAGNOSIS));
+
+        let mut shown = wait_observation(Some(0), None);
+        shown.note_window_minimized(false);
+        assert!(wait_timeout_message("Timed out.", &shown).contains("FrameGuard"));
     }
 
     #[test]
