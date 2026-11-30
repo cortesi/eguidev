@@ -276,7 +276,10 @@ async fn capture_screenshot_state(
     let start_frame = viewport_frame(inner, viewport_id);
     let request_id = inner.next_request_id();
     let kind_snapshot = kind.clone();
-    runtime.insert_screenshot(request_id, ScreenshotState::pending(kind));
+    runtime.insert_screenshot(
+        request_id,
+        ScreenshotState::pending(kind).in_viewport(viewport_id),
+    );
     inner.queue_command(
         viewport_id,
         egui::ViewportCommand::Screenshot(runtime.screenshot_callback(

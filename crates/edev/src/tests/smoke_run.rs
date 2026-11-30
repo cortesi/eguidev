@@ -1,6 +1,7 @@
 //! Tests of the smoke run and its failure bundles.
 
 use super::*;
+use crate::config::CursorConfig;
 
 #[test]
 fn stable_hash8_is_deterministic_and_path_sensitive() {
@@ -178,6 +179,7 @@ async fn run_smoke_suite_writes_deterministic_failure_bundle() {
         list_json: false,
         bundle_dir: Some(bundle_dir.clone()),
         module_dir: Some(module_dir),
+        cursor: CursorConfig::default(),
     };
 
     let result = run_smoke_suite(Arc::clone(&app.client), &config, Some(context.clone()))
@@ -299,6 +301,7 @@ async fn run_smoke_suite_writes_round_suffixed_failure_bundles() {
         list_json: false,
         bundle_dir: Some(bundle_dir.clone()),
         module_dir: None,
+        cursor: CursorConfig::default(),
     };
 
     let result = run_smoke_suite(Arc::clone(&app.client), &config, Some(context))
@@ -378,6 +381,7 @@ async fn run_smoke_suite_preserves_failure_when_bundle_write_fails() {
         list_json: false,
         bundle_dir: Some(bundle_root),
         module_dir: None,
+        cursor: CursorConfig::default(),
     };
 
     let result = run_smoke_suite(Arc::clone(&app.client), &config, Some(context))

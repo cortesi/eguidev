@@ -134,6 +134,8 @@ async fn run_script_eval_local(
         max_instructions,
         args,
         modules,
+        cursor,
+        pace_ms,
     } = options;
     let source_name = source_name.unwrap_or_else(|| "script.luau".to_string());
     let start = Instant::now();
@@ -176,6 +178,7 @@ async fn run_script_eval_local(
         timeout_ms,
         start,
     ));
+    script_runtime.apply_cursor_options(cursor, pace_ms);
     let runtime_capabilities = RuntimeCapabilities::default();
 
     let (module, _surface) = EguidevModule {

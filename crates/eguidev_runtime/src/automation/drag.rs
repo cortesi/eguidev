@@ -182,14 +182,18 @@ fn queue_frames_apart(
 }
 
 impl DevMcpServer {
-    /// Queue the input of `path`. A drag without a hold queues all of it at
-    /// once. Before a hold, the drag waits until the app takes the input
-    /// queued so far, then holds while frames continue.
+    /// Queue the input of `path`, which the cursor names `label`. A drag
+    /// without a hold queues all of it at once. Before a hold, the drag waits
+    /// until the app takes the input queued so far, then holds while frames
+    /// continue.
     pub(super) async fn run_drag(
         &self,
         viewport_id: egui::ViewportId,
         path: DragPath,
+        label: String,
     ) -> ToolResult<()> {
+        self.present_pointer(viewport_id, path.start, || label)
+            .await?;
         let [press, moves, release] = path.phases();
         let mut pending = press;
         let mut first = 0;
@@ -392,7 +396,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let mut drag = pin!(server.run_drag(viewport_id, path));
+        let mut drag = pin!(server.run_drag(viewport_id, path, "drag".to_string()));
         // The drag queues the press phase and waits for the app to take it.
         tokio::select! {
             biased;

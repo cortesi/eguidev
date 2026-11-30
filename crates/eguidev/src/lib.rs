@@ -156,6 +156,7 @@
 #![allow(clippy::missing_docs_in_private_items)]
 
 mod actions;
+mod cursor;
 mod devmcp;
 mod diagnostics;
 mod error;
@@ -199,6 +200,10 @@ pub use crate::{
 pub mod internal {
     pub mod actions {
         pub use crate::actions::{ActionQueue, ActionQueueStats, ActionTiming, InputAction};
+    }
+
+    pub mod cursor {
+        pub use crate::cursor::{CursorOverlay, GlideHandle};
     }
 
     pub mod devmcp {

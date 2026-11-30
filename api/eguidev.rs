@@ -416,6 +416,12 @@ pub struct AutomationOptions {
     /// Whether egui animations run. Defaults to false, so that frames are
     /// deterministic.
     pub animations: bool,
+    /// Whether an overlay shows the synthetic pointer, its presses, and the
+    /// name of each action, for recordings. Defaults to false.
+    pub cursor: bool,
+    /// Milliseconds that the cursor glides to the target of each pointer
+    /// action before the action, while `cursor` is on. Defaults to zero.
+    pub pace_ms: u64,
 }
 
 /// Options for selected-aware buttons.
@@ -2163,6 +2169,9 @@ pub mod internal {
 
             pub fn pending_command_count(&self, viewport_id: ViewportId) -> usize;
 
+            /// Return the synthetic pointer position that must survive native input.
+            pub fn pointer_pos(&self, viewport_id: ViewportId) -> Option<Pos2>;
+
             /// Return recent pointer delivery evidence for failure diagnostics.
             pub fn pointer_trace(&self) -> Value;
 
@@ -2229,6 +2238,54 @@ pub mod internal {
 
         impl InputAction {
             pub fn apply(self, raw_input: &mut RawInput);
+        }
+    }
+
+    pub mod cursor {
+        /// The cursor state of every viewport.
+        #[derive(Default)]
+        pub struct CursorOverlay {/* private fields */}
+
+        impl CursorOverlay {
+            /// Glide the cursor of `viewport_id` from where it shows to `to` over
+            /// `duration`. A cursor that shows nowhere yet starts at `from`.
+            pub fn glide_to(
+                &self,
+                viewport_id: ViewportId,
+                from: Option<Pos2>,
+                to: Pos2,
+                duration: Duration,
+            ) -> GlideHandle;
+
+            /// Keep the cursor of `viewport_id` out of its frames until `show`.
+            pub fn hide(&self, viewport_id: ViewportId);
+
+            /// Follow the pointer input that a frame of `viewport_id` took.
+            pub fn observe(&self, viewport_id: ViewportId, actions: &[InputAction]);
+
+            /// Advance the glide of the viewport of `ctx` and, unless `hidden`, paint
+            /// its cursor on a layer above every egui layer. A layer painter adds no
+            /// egui area, so the cursor takes no input and covers no widget.
+            pub fn paint(&self, ctx: &Context, hidden: bool);
+
+            /// Drop the cursors of viewports that left the live set.
+            pub fn retain_live(&self, live: &HashSet<ViewportId>);
+
+            /// Name the action that the cursor performs next.
+            pub fn set_label(&self, viewport_id: ViewportId, label: String);
+
+            /// Release one hold of `hide`.
+            pub fn show(&self, viewport_id: ViewportId);
+        }
+
+        /// The end of one glide of the cursor.
+        #[derive(Clone, Debug)]
+        pub struct GlideHandle {/* private fields */}
+
+        impl GlideHandle {
+            /// Whether a frame painted the cursor at the end of the glide, or a newer
+            /// glide replaced it.
+            pub fn is_done(&self) -> bool;
         }
     }
 
@@ -2632,6 +2689,7 @@ pub mod internal {
             pub widgets: WidgetRegistry,
             pub overlays: OverlayManager,
             pub frame_timings: FrameTimings,
+            pub cursor: CursorOverlay,
             pub last_action_frame: AtomicU64,
             pub fixtures: FixtureManager,
             pub diagnostics: DiagnosticRegistry,

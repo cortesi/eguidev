@@ -83,6 +83,7 @@ async fn run_record(config: RecordConfig) -> Result<(), EdevError> {
         outfile: config.outfile.clone(),
         title,
         app_process_ids,
+        system_cursor: config.smoke.cursor.cursor != Some(true),
     };
     let recorder = match start_recording_with_retries(
         &session.client,
@@ -466,6 +467,7 @@ pub async fn run_eval_script(
                 max_instructions: config.max_instructions,
                 args: config.args.clone(),
                 modules,
+                ..ScriptEvalOptions::default()
             }),
         },
     )

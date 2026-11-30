@@ -158,6 +158,8 @@ values and precondition/ready observations with live widget references and optio
   drift instead of rewriting the tracked lockfile.
 - Use `edev smoke --list`, `--only`, `--repeat`, and `--until-fail` while authoring.
 - Enable failure bundles when durable screenshots, dumps, diagnostics, and app output are useful.
+- `edev record OUT.mov` paints a cursor overlay for each pointer action. `--pace-ms N` slows the
+  suite so that people can follow the video. Screenshots leave the cursor out.
 
 On macOS, the Edev session owns temporary background or foreground presentation. Launch the normal
 app executable and do not create per-run app wrappers. Child-viewport native screenshot fallback

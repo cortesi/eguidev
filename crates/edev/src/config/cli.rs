@@ -55,6 +55,8 @@ pub(super) struct SmokeCliOptions {
 pub(super) struct RecordCliOptions {
     pub(super) outfile: PathBuf,
     pub(super) window_title: Option<String>,
+    pub(super) cursor: Option<bool>,
+    pub(super) pace_ms: Option<u64>,
     pub(super) smoke: SmokeCliOptions,
 }
 
@@ -168,6 +170,13 @@ pub(super) struct RecordArgs {
     /// Native window title to record instead of the root viewport title.
     #[arg(long = "window-title", value_name = "TITLE")]
     pub(super) window_title: Option<String>,
+    /// Leave out the cursor overlay, which the recording shows by default.
+    #[arg(long = "no-cursor", action = ArgAction::SetTrue)]
+    pub(super) no_cursor: bool,
+    /// Glide the cursor for this many milliseconds before each pointer
+    /// action, so that the recording plays at a pace that a person can follow.
+    #[arg(long = "pace-ms", value_name = "MS")]
+    pub(super) pace_ms: Option<u64>,
 }
 
 #[derive(Debug, Args, Clone)]
@@ -345,6 +354,8 @@ impl From<RecordArgs> for RecordCliOptions {
         Self {
             outfile: args.outfile,
             window_title: args.window_title,
+            cursor: args.no_cursor.then_some(false),
+            pace_ms: args.pace_ms,
             smoke: smoke_cli_options(args.common, args.smoke),
         }
     }

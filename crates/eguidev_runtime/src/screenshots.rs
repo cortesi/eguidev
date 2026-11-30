@@ -18,6 +18,8 @@ use crate::{
 pub struct ScreenshotState {
     /// What the request captures.
     pub kind: ScreenshotKind,
+    /// The viewport whose frame the request captures, while it waits.
+    viewport_id: Option<egui::ViewportId>,
     /// The captured image, once the callback delivers it.
     image: Option<Arc<egui::ColorImage>>,
     /// The frame count of the viewport frame that sent the command to egui.
@@ -32,10 +34,21 @@ impl ScreenshotState {
     pub fn pending(kind: ScreenshotKind) -> Self {
         Self {
             kind,
+            viewport_id: None,
             image: None,
             sent_frame: None,
             dropped: false,
             notify: Arc::new(Notify::new()),
+        }
+    }
+
+    /// Name the viewport whose frame the request captures, so that the frames
+    /// of that viewport leave out the cursor while the request waits.
+    #[must_use]
+    pub fn in_viewport(self, viewport_id: egui::ViewportId) -> Self {
+        Self {
+            viewport_id: Some(viewport_id),
+            ..self
         }
     }
 
@@ -245,6 +258,16 @@ impl ScreenshotManager {
     pub(crate) fn insert_screenshot(&self, request_id: u64, state: ScreenshotState) {
         let mut screenshots = lock(&self.screenshots, "screenshots lock");
         screenshots.insert(request_id, state);
+    }
+
+    /// Whether a request that captures a frame of `viewport_id` waits for its
+    /// image.
+    pub(crate) fn has_pending(&self, viewport_id: egui::ViewportId) -> bool {
+        lock(&self.screenshots, "screenshots lock")
+            .values()
+            .any(|state| {
+                state.viewport_id == Some(viewport_id) && !state.is_ready() && !state.is_dropped()
+            })
     }
 
     pub(crate) fn take_screenshot(&self, request_id: u64) -> Option<ScreenshotState> {
@@ -514,6 +537,22 @@ mod tests {
             manager.screenshot_state(2).expect("state").sent_frame(),
             Some(11)
         );
+    }
+
+    #[test]
+    fn a_request_is_pending_for_its_viewport_until_its_image_arrives() {
+        let manager = ScreenshotManager::new();
+        let root = egui::ViewportId::ROOT;
+        let child = egui::ViewportId::from_hash_of("child");
+        manager.insert_screenshot(
+            5,
+            ScreenshotState::pending(ScreenshotKind::Viewport).in_viewport(root),
+        );
+        assert!(manager.has_pending(root));
+        assert!(!manager.has_pending(child));
+
+        manager.callback(5, root, false).complete(white_pixel());
+        assert!(!manager.has_pending(root), "an answered request no longer waits");
     }
 
     #[test]

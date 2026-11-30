@@ -965,12 +965,22 @@ export type FixtureResult = {
 }
 
 --- Changes defaults only for the current evaluation. Initial defaults are
---- 5000 ms, 16 ms, settling enabled, and animations disabled.
+--- 5000 ms, 16 ms, settling enabled, animations disabled, and the cursor
+--- off. `edev record` turns the cursor on.
 export type ScriptOptions = {
     timeout_ms: number?,
     poll_interval_ms: number?,
     settle: boolean?,
     animations: boolean?,
+    --- Paints the synthetic pointer, a ripple at each press, and the name of
+    --- each high-level action, so that a recording shows where input goes.
+    --- Screenshots and pixel samples leave the cursor out.
+    cursor: boolean?,
+    --- While the cursor is on, glides the cursor to the target of each
+    --- high-level pointer action for this many milliseconds before the
+    --- action, so that a recording plays at a pace that a person can follow.
+    --- Zero, the default, moves the cursor with the input.
+    pace_ms: number?,
 }
 
 --- A wait inherits current evaluation defaults. Its timeout cannot extend the

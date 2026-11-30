@@ -281,7 +281,7 @@ impl ActionQueue {
     }
 
     /// Return the synthetic pointer position that must survive native input.
-    pub(crate) fn pointer_pos(&self, viewport_id: egui::ViewportId) -> Option<Pos2> {
+    pub fn pointer_pos(&self, viewport_id: egui::ViewportId) -> Option<Pos2> {
         lock(&self.pointer_state, "pointer state lock")
             .positions
             .get(&viewport_id)

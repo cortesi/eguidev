@@ -15,6 +15,7 @@ use serde_json::json;
 
 use crate::{
     actions::{ActionQueue, ActionTiming, InputAction},
+    cursor::CursorOverlay,
     devmcp::{AppShutdownHandler, AutomationOptions, RuntimeHooks},
     diagnostics::DiagnosticRegistry,
     error::{ErrorCode, ToolError},
@@ -58,6 +59,7 @@ pub struct Inner {
     pub widgets: WidgetRegistry,
     pub overlays: OverlayManager,
     pub frame_timings: FrameTimings,
+    pub cursor: CursorOverlay,
     contexts: Mutex<HashMap<egui::ViewportId, Context>>,
     animation_baselines: Mutex<HashMap<egui::ViewportId, f32>>,
     widget_value_updates: Mutex<HashMap<WidgetValueKey, WidgetValueUpdate>>,
@@ -145,6 +147,7 @@ impl Inner {
             widgets: WidgetRegistry::default(),
             overlays: OverlayManager::default(),
             frame_timings: FrameTimings::default(),
+            cursor: CursorOverlay::default(),
             contexts: Mutex::new(HashMap::new()),
             animation_baselines: Mutex::new(HashMap::new()),
             widget_value_updates: Mutex::new(HashMap::new()),
@@ -686,6 +689,7 @@ impl Inner {
         lock(&self.animation_baselines, "animation baselines lock")
             .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
         self.frame_timings.retain_live(&live);
+        self.cursor.retain_live(&live);
         lock(&self.layer_probes, "layer probes lock")
             .retain(|viewport_id, _| viewports::is_live(&live, *viewport_id));
     }
@@ -835,6 +839,7 @@ mod tests {
         inner.set_automation_options(AutomationOptions {
             keep_alive: true,
             animations: true,
+            ..AutomationOptions::default()
         });
         assert_eq!(ctx.global_style().animation_time, 0.25);
     }

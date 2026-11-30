@@ -53,6 +53,7 @@ const SCROLL_STABILITY_TOLERANCE: f32 = 0.75;
 const WIDGET_SAMPLE_GRID_INSET: f32 = 1.0;
 mod action;
 mod capture;
+mod cursor;
 mod diagnostic;
 mod drag;
 mod fixture;

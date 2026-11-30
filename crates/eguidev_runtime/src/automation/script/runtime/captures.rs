@@ -192,10 +192,13 @@ impl ScriptRuntime {
                 .map_err(|error| self.tool_error(pos, error.into()))?;
         let id = self.next_image_id();
         let encoded = self
-            .await_tool(pos, async {
-                capture_native_screenshot(&self.server.inner, viewport_id_resolved, options)
-                    .map_err(tmcp::ToolError::from)
-            })
+            .await_tool(
+                pos,
+                self.server.without_cursor(viewport_id_resolved, || {
+                    capture_native_screenshot(&self.server.inner, viewport_id_resolved, options)
+                        .map_err(tmcp::ToolError::from)
+                }),
+            )
             .await?;
         self.store_image(ImageCapture {
             id: id.clone(),

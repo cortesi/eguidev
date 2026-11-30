@@ -40,6 +40,7 @@ struct PadDrag {
 impl PointerSurface {
     /// Render the surface. A click on the row reports through `status`.
     pub fn render(&mut self, ui: &mut egui::Ui, status: &mut String) {
+        ui.set_min_size(ui.available_size());
         ui.heading("Pointer surface");
         ui.dev_label("pointer.status", status.as_str());
         ui.add_space(24.0);

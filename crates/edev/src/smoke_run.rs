@@ -29,6 +29,8 @@ pub async fn run_smoke_suite(
                     max_instructions: request.max_instructions,
                     args: request.args,
                     modules: modules.clone(),
+                    cursor: config.cursor.cursor,
+                    pace_ms: config.cursor.pace_ms,
                 }),
             };
             let result = block_in_place(|| {

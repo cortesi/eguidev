@@ -222,6 +222,7 @@ pub(super) fn resolve_smoke_config(
         suite,
         bundle_dir,
         module_dir,
+        cursor: CursorConfig::default(),
     })
 }
 
@@ -238,7 +239,18 @@ pub(super) fn resolve_record_config(
                 .to_string(),
         ));
     }
-    let smoke = resolve_smoke_config(cli.smoke, loaded, current_dir)?;
+    let mut smoke = resolve_smoke_config(cli.smoke, loaded, current_dir)?;
+    let file_record = loaded.map(|loaded| &loaded.file.record);
+    smoke.cursor = CursorConfig {
+        cursor: Some(
+            cli.cursor
+                .or_else(|| file_record.and_then(|record| record.cursor))
+                .unwrap_or(true),
+        ),
+        pace_ms: cli
+            .pace_ms
+            .or_else(|| file_record.and_then(|record| record.pace_ms)),
+    };
     Ok(RecordConfig {
         outfile,
         window_title: cli.window_title,

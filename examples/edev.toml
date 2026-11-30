@@ -104,8 +104,9 @@ command = [
 
 # -- Recording smoke runs (edev record) ---------------------------------
 
-# Recording has no config defaults. Use `edev record OUTFILE ...` with the
-# smoke flags above, for example:
+[record]
+
+# Use `edev record OUTFILE ...` with the smoke flags above, for example:
 #   edev record tmp/eguidev-smoke.mov --only '*layout*'
 #
 # Recording is macOS-only, uses native ScreenCaptureKit direct recording rather
@@ -113,3 +114,15 @@ command = [
 # terminal or process running edev, and writes one H.264 video-only `.mov` for
 # the whole smoke invocation. The runtime and Luau APIs stay portable and do not
 # expose native recording details.
+
+# Paint the synthetic pointer, a ripple at each press, and the name of each
+# action into the app, so that the video shows where input goes. Screenshots
+# and pixel samples leave the cursor out, and the video then leaves out the
+# pointer of the system. `--no-cursor` turns it off for one run.
+# cursor = true
+
+# Glide the cursor to the target of each pointer action for this many
+# milliseconds before the action, so that a person can follow the video at
+# normal speed. Zero moves the cursor with the input, for a video that a
+# person steps through. `--pace-ms N` overrides it for one run.
+# pace_ms = 0

@@ -156,6 +156,15 @@ window. The process that runs `edev` must have Screen Recording permission. The
 title of the root viewport selects the window. Use `--window-title` to select a
 different window.
 
+Synthetic input does not move the pointer of the system, so a recording paints
+a cursor into the app: the pointer of the script, a ripple at each press, and
+the name of each action. Screenshots and pixel samples leave the cursor out, so
+a suite passes or fails as it does under `edev smoke`. Use `--no-cursor` to
+leave it out of a recording. `--pace-ms N` glides the cursor to each target for
+N milliseconds before the action, for a video that people watch at normal
+speed. Set the defaults in the `[record]` table of `.edev.toml`. A script can
+also turn the cursor on with `eguidev.configure({ cursor = true })`.
+
 ## Agent automation
 
 Register the `edev` launcher as an MCP server. For example, with Claude Code:

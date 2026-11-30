@@ -11,6 +11,8 @@ pub(super) struct FileConfig {
     pub(super) smoke: FileSmokeConfig,
     #[serde(default)]
     pub(super) mcp: FileMcpConfig,
+    #[serde(default)]
+    pub(super) record: FileRecordConfig,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
@@ -41,6 +43,13 @@ pub(super) struct FileSmokeConfig {
     pub(super) module_dir: Option<PathBuf>,
     #[serde(default)]
     pub(super) args: ScriptArgs,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileRecordConfig {
+    pub(super) cursor: Option<bool>,
+    pub(super) pace_ms: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]

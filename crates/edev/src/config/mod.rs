@@ -109,6 +109,18 @@ pub struct SmokeConfig {
     /// Optional root directory whose Luau files are available through
     /// `require`.
     pub(crate) module_dir: Option<PathBuf>,
+    /// The cursor overlay of each script of the suite.
+    pub(crate) cursor: CursorConfig,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// The cursor overlay that a suite asks of each script. `None` keeps the
+/// default of the app, which has the cursor off.
+pub struct CursorConfig {
+    /// Whether the overlay shows the synthetic pointer.
+    pub(crate) cursor: Option<bool>,
+    /// Milliseconds that the cursor glides before each pointer action.
+    pub(crate) pace_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone)]

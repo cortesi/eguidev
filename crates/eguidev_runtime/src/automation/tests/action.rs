@@ -1729,3 +1729,111 @@ async fn a_click_position_outside_the_clip_is_refused() {
     assert_eq!(details["reason"], "invisible_interaction");
     assert!(!inner.actions.has_pending_actions(viewport_id));
 }
+
+/// Render one root frame with a button over the whole area that the cursor
+/// can cover, and return the count of shapes that the frame paints.
+fn run_cursor_frame(devmcp: &DevMcp, ctx: &egui::Context) -> usize {
+    let raw_input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(400.0, 300.0),
+        )),
+        ..Default::default()
+    };
+    let output = ctx.run_ui(raw_input, |ui| {
+        let pass_context = ui.ctx().clone();
+        let _guard = FrameGuard::new(devmcp, &pass_context);
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(200.0, 40.0));
+        let response = ui.interact(rect, egui::Id::unique("target"), egui::Sense::click());
+        eguidev::track_response(
+            "target",
+            &response,
+            WidgetMeta {
+                role: WidgetRoleMeta::Plain(WidgetRole::Button),
+                visible: true,
+                ..Default::default()
+            },
+        );
+    });
+    let shapes = output.shapes.len();
+    discard_output(output);
+    shapes
+}
+
+/// Render `count` cursor frames and return the shape count of the last.
+fn run_cursor_frames(devmcp: &DevMcp, ctx: &egui::Context, count: usize) -> usize {
+    let mut shapes = 0;
+    for _ in 0..count {
+        shapes = run_cursor_frame(devmcp, ctx);
+    }
+    shapes
+}
+
+#[tokio::test]
+async fn the_cursor_paints_over_a_widget_without_covering_it() {
+    let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+    let inner = devmcp.inner_arc().expect("attached inner");
+    let ctx = egui::Context::default();
+    let center = Pos2 { x: 110.0, y: 30.0 };
+    inner.queue_action(egui::ViewportId::ROOT, InputAction::PointerMove { pos: center });
+    let without_cursor = run_cursor_frames(&devmcp, &ctx, 3);
+
+    let mut options = inner.automation_options();
+    options.cursor = true;
+    inner.set_automation_options(options);
+    inner.queue_action(egui::ViewportId::ROOT, InputAction::PointerMove { pos: center });
+    let with_cursor = run_cursor_frames(&devmcp, &ctx, 3);
+
+    assert!(with_cursor > without_cursor, "{with_cursor} > {without_cursor}");
+    let target = resolve_widget(&inner, None, &widget_ref_id("target")).expect("target");
+    assert!(!target.covered, "the cursor layer takes no input");
+    let at_center = widgets_at_point(&inner, egui::ViewportId::ROOT, center, true);
+    assert_eq!(
+        at_center.first().map(|widget| widget.id.as_str()),
+        Some("target"),
+        "the cursor adds no widget at its point"
+    );
+}
+
+#[tokio::test]
+async fn a_paced_click_waits_for_the_cursor_glide_on_frame_time() {
+    let devmcp = attach_for_tests(DevMcp::new().keep_alive(false));
+    let inner = devmcp.inner_arc().expect("attached inner");
+    let runtime = Runtime::for_devmcp(&devmcp).expect("attached runtime");
+    let server = DevMcpServer::with_runtime(Arc::clone(&inner), runtime);
+    let ctx = egui::Context::default();
+    run_cursor_frames(&devmcp, &ctx, 2);
+    let stop = Arc::new(AtomicBool::new(false));
+    let (frame_devmcp, frame_ctx, frame_stop) = (devmcp.clone(), ctx.clone(), Arc::clone(&stop));
+    tokio::spawn(async move {
+        while !frame_stop.load(AtomicOrdering::Acquire) {
+            run_cursor_frame(&frame_devmcp, &frame_ctx);
+            yield_now().await;
+        }
+    });
+    let start_frame = inner.frame_count();
+
+    // Each test frame advances egui time by its predicted frame time, 1/60 s,
+    // so a 100 ms glide takes at least six frames whatever the wall time.
+    let result = server
+        .script_eval(
+            r#"eguidev.configure({ cursor = true, pace_ms = 100 })
+eguidev.widget("target"):click({ settle = false })
+return (eguidev.root:state() :: ViewportState).frame_count"#
+                .to_string(),
+            Some(TEST_SCRIPT_DEADLINE_MS),
+            None,
+        )
+        .await
+        .expect("script eval");
+    stop.store(true, AtomicOrdering::Release);
+
+    let json = parse_script_eval_json(&result);
+    assert_eq!(json["success"], true, "{json:?}");
+    let end_frame = json["value"].as_u64().expect("frame count");
+    assert!(end_frame >= start_frame + 6, "{start_frame} to {end_frame}");
+    assert!(
+        !inner.automation_options().cursor,
+        "the evaluation restores the cursor option"
+    );
+}

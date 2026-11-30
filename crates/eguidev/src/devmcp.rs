@@ -58,6 +58,12 @@ pub struct AutomationOptions {
     /// Whether egui animations run. Defaults to false, so that frames are
     /// deterministic.
     pub animations: bool,
+    /// Whether an overlay shows the synthetic pointer, its presses, and the
+    /// name of each action, for recordings. Defaults to false.
+    pub cursor: bool,
+    /// Milliseconds that the cursor glides to the target of each pointer
+    /// action before the action, while `cursor` is on. Defaults to zero.
+    pub pace_ms: u64,
 }
 
 impl Default for AutomationOptions {
@@ -65,6 +71,8 @@ impl Default for AutomationOptions {
         Self {
             keep_alive: true,
             animations: false,
+            cursor: false,
+            pace_ms: 0,
         }
     }
 }
@@ -684,6 +692,9 @@ impl DevMcp {
         let actions = inner
             .actions
             .drain_actions(viewport_id, inner.frame_count());
+        if !actions.is_empty() && inner.automation_options().cursor {
+            inner.cursor.observe(viewport_id, &actions);
+        }
         if !actions.is_empty() {
             inner
                 .last_action_frame

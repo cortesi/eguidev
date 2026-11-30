@@ -214,6 +214,8 @@ impl DevMcpServer {
             return Ok((widget, viewport_id));
         }
         let click_pos = widget.interact_rect.center();
+        self.present_pointer(viewport_id, click_pos, || format!("focus {}", widget.id))
+            .await?;
         queue_primary_click(&self.inner, viewport_id, click_pos);
         let viewport_id_str = viewport_id_to_string(viewport_id);
         self.wait_for_widget_state(
@@ -368,6 +370,8 @@ impl DevMcpServer {
                     .await?
             }
         };
+        self.present_pointer(viewport_id, pos, || format!("click {}", widget.id))
+            .await?;
         log_pointer_cover(&self.inner, viewport_id, pos, &widget.id);
         queue_click(
             &self.inner,
@@ -479,6 +483,8 @@ impl DevMcpServer {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_name.as_deref(), &target)?;
         let pos = hover_position(&widget, position)?;
+        self.present_pointer(viewport_id, pos, || format!("hover {}", widget.id))
+            .await?;
         self.inner
             .queue_action(viewport_id, InputAction::PointerMove { pos });
         if let Some(confirm) = confirm {
@@ -631,6 +637,8 @@ impl DevMcpServer {
         let (widget, viewport_id) =
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
         let pos = widget.interact_rect.center();
+        self.present_pointer(viewport_id, pos, || format!("focus {}", widget.id))
+            .await?;
         queue_primary_click(&self.inner, viewport_id, pos);
         Ok(())
     }
@@ -648,7 +656,8 @@ impl DevMcpServer {
             self.resolve_widget_for_pointer(viewport_id.as_deref(), &target)?;
         let start = drag_start(&widget, from)?;
         let path = shape.path(start, to, viewport_point)?;
-        self.run_drag(viewport_id, path).await
+        self.run_drag(viewport_id, path, format!("drag {}", widget.id))
+            .await
     }
 
     /// Drag within a widget using relative coordinates (0..1). The `via`
@@ -668,7 +677,8 @@ impl DevMcpServer {
         let path = shape.path(start, end, |point| {
             resolve_relative_pos(widget.interact_rect, point)
         })?;
-        self.run_drag(viewport_id, path).await
+        self.run_drag(viewport_id, path, format!("drag {}", widget.id))
+            .await
     }
 
     /// Drag from one widget to another's center.
@@ -693,7 +703,8 @@ impl DevMcpServer {
         let start = drag_start(&from_widget, start)?;
         let end = to_widget.interact_rect.center();
         let path = shape.path(start, end, viewport_point)?;
-        self.run_drag(from_viewport, path).await
+        let label = format!("drag {} to {}", from_widget.id, to_widget.id);
+        self.run_drag(from_viewport, path, label).await
     }
 
     /// Scroll a scroll area.
@@ -714,6 +725,8 @@ impl DevMcpServer {
             .into());
         }
         let pos = widget.interact_rect.center();
+        self.present_pointer(viewport_id, pos, || format!("scroll {}", widget.id))
+            .await?;
         log_pointer_cover(&self.inner, viewport_id, pos, &widget.id);
         self.inner
             .queue_action(viewport_id, InputAction::PointerMove { pos });

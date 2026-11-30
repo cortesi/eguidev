@@ -431,14 +431,31 @@ impl ScriptRuntime {
         {
             *lock(&self.config_settle, "script settle lock") = Some(settle);
         }
-        if let Some(animations) = parse_optional_bool(options, "animations")
-            .map_err(|error| self.type_error(pos, error.message))?
-        {
-            let mut automation_options = self.server.inner.automation_options();
-            automation_options.animations = animations;
-            self.server.inner.set_automation_options(automation_options);
+        let animations = parse_optional_bool(options, "animations")
+            .map_err(|error| self.type_error(pos, error.message))?;
+        let cursor = parse_optional_bool(options, "cursor")
+            .map_err(|error| self.type_error(pos, error.message))?;
+        let pace_ms = parse_optional_u64(options, "pace_ms")
+            .map_err(|error| self.type_error(pos, error.message))?;
+        let inner = &self.server.inner;
+        let mut automation_options = inner.automation_options();
+        automation_options.animations = animations.unwrap_or(automation_options.animations);
+        automation_options.cursor = cursor.unwrap_or(automation_options.cursor);
+        automation_options.pace_ms = pace_ms.unwrap_or(automation_options.pace_ms);
+        if automation_options != inner.automation_options() {
+            inner.set_automation_options(automation_options);
         }
         Ok(())
+    }
+
+    /// Apply the cursor options that the caller of the evaluation supplies.
+    /// The evaluation restores the earlier options when it ends.
+    pub(super) fn apply_cursor_options(&self, cursor: Option<bool>, pace_ms: Option<u64>) {
+        let inner = &self.server.inner;
+        let mut automation_options = inner.automation_options();
+        automation_options.cursor = cursor.unwrap_or(automation_options.cursor);
+        automation_options.pace_ms = pace_ms.unwrap_or(automation_options.pace_ms);
+        inner.set_automation_options(automation_options);
     }
 
     fn configured_timeout_ms(&self) -> Option<u64> {

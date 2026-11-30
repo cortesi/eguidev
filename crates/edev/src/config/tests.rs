@@ -400,6 +400,77 @@ fn parse_record_command_accepts_smoke_options_and_scripts() {
 }
 
 #[test]
+fn record_shows_the_cursor_by_default_and_smoke_leaves_it_to_the_app() {
+    let dir = tempdir();
+    let repo_root = dir.path().join("repo");
+    fs::create_dir_all(repo_root.join(".git")).expect("create git root");
+    fs::write(
+        repo_root.join(DEFAULT_CONFIG_FILE),
+        "[app]\ncommand = [\"cargo\", \"run\"]\n",
+    )
+    .expect("write config");
+    let parse = |args: &[&str]| {
+        EdevCommand::parse_args_in_dir(&os_args(args), &repo_root).expect("parse command")
+    };
+
+    let EdevCommand::Record(record) = parse(&["record", "demo.mov"]) else {
+        panic!("expected record command");
+    };
+    assert_eq!(
+        record.smoke.cursor,
+        CursorConfig {
+            cursor: Some(true),
+            pace_ms: None,
+        }
+    );
+    let EdevCommand::Smoke(smoke) = parse(&["smoke"]) else {
+        panic!("expected smoke command");
+    };
+    assert_eq!(smoke.cursor, CursorConfig::default());
+}
+
+#[test]
+fn record_cursor_settings_come_from_the_file_and_cli_wins() {
+    let dir = tempdir();
+    let repo_root = dir.path().join("repo");
+    fs::create_dir_all(repo_root.join(".git")).expect("create git root");
+    fs::write(
+        repo_root.join(DEFAULT_CONFIG_FILE),
+        "[app]\ncommand = [\"cargo\", \"run\"]\n\n[record]\ncursor = false\npace_ms = 250\n",
+    )
+    .expect("write config");
+    let parse = |args: &[&str]| {
+        let EdevCommand::Record(record) =
+            EdevCommand::parse_args_in_dir(&os_args(args), &repo_root).expect("parse command")
+        else {
+            panic!("expected record command");
+        };
+        record.smoke.cursor
+    };
+
+    assert_eq!(
+        parse(&["record", "demo.mov"]),
+        CursorConfig {
+            cursor: Some(false),
+            pace_ms: Some(250),
+        }
+    );
+    assert_eq!(
+        parse(&["record", "demo.mov", "--pace-ms", "0"]).pace_ms,
+        Some(0)
+    );
+    fs::write(
+        repo_root.join(DEFAULT_CONFIG_FILE),
+        "[app]\ncommand = [\"cargo\", \"run\"]\n",
+    )
+    .expect("write config");
+    assert_eq!(
+        parse(&["record", "demo.mov", "--no-cursor"]).cursor,
+        Some(false)
+    );
+}
+
+#[test]
 fn parse_record_command_rejects_non_mov_outfile() {
     let args = os_args(&["record", "smoketest/10_basic.luau", "--", "cargo", "run"]);
     let current_dir = env::current_dir().unwrap();

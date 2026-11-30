@@ -84,6 +84,14 @@ pub struct ScriptEvalOptions {
     /// Named Luau modules available to this script and its dependencies.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modules: ScriptModules,
+    /// Whether an overlay shows the synthetic pointer during this evaluation.
+    /// `eguidev.configure` can change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<bool>,
+    /// Milliseconds that the cursor glides to the target of each pointer
+    /// action, while the cursor is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace_ms: Option<u64>,
 }
 
 /// Request payload for the `script_eval` MCP tool.

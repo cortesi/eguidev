@@ -686,6 +686,7 @@ fn configure_animations_does_not_leak_across_evaluations() {
     inner.set_automation_options(AutomationOptions {
         keep_alive: true,
         animations: false,
+        ..AutomationOptions::default()
     });
     let runtime = Runtime::ensure_for_inner(&inner);
     let first = run_script_eval_blocking(
@@ -2152,6 +2153,7 @@ viewport = eguidev.root,
             "ScriptOptions",
             r#"eguidev.configure({
 timeout_ms = 50, poll_interval_ms = 1, settle = true, animations = false,
+cursor = false, pace_ms = 0,
 })"#,
             &[],
         ),

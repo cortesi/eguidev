@@ -206,7 +206,8 @@ pub fn start(request: &RecordingRequest) -> Result<NativeRecording, EdevError> {
             ))
         })?;
     let display = choose_display(&content, &window)?;
-    let recording = start_window_recording(&request.outfile, &window, &display)?;
+    let recording =
+        start_window_recording(&request.outfile, &window, &display, request.system_cursor)?;
     if !selection.owner_match {
         eprintln!(
             "edev: recording window matched by title only; app process tree did not own {:?}",
@@ -261,6 +262,7 @@ fn start_window_recording(
     outfile: &Path,
     window: &SCWindow,
     display: &SCDisplay,
+    system_cursor: bool,
 ) -> Result<NativeRecording, EdevError> {
     let window_frame = unsafe { window.frame() };
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -306,6 +308,7 @@ fn start_window_recording(
         config.setSourceRect(window_frame);
         config.setCapturesAudio(false);
         config.setCapturesShadowsOnly(false);
+        config.setShowsCursor(system_cursor);
         config
     };
     let stream = unsafe {

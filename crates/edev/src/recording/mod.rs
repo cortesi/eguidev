@@ -25,6 +25,10 @@ pub struct RecordingRequest {
     pub(crate) title: String,
     /// Process ids belonging to the app launch tree.
     pub(crate) app_process_ids: BTreeSet<i32>,
+    /// Whether the recording shows the pointer of the system. A recording
+    /// with the cursor overlay leaves it out, since automation input never
+    /// moves it.
+    pub(crate) system_cursor: bool,
 }
 
 /// Summary returned after recording finalization.
@@ -303,6 +307,7 @@ mod tests {
             outfile: "tmp/unsupported.mov".into(),
             title: "Unsupported".to_string(),
             app_process_ids: BTreeSet::new(),
+            system_cursor: true,
         };
         let start_result = unsupported::start(&request);
         assert!(

@@ -222,6 +222,13 @@ impl Runtime {
             eprintln!("eguidev: macos.presentation_conflict {diagnostic}");
         }
         inner.paint_overlays(ctx);
+        if inner.automation_options().cursor {
+            // A frame that egui captures for a screenshot leaves out the
+            // cursor, so pixel checks read the app alone.
+            inner
+                .cursor
+                .paint(ctx, self.screenshots.has_pending(viewport_id));
+        }
         self.frame_notify.notify_waiters();
     }
 
