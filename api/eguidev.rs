@@ -54,6 +54,12 @@
 //!   optional `eguidev_runtime` dependency, then call
 //!   `eguidev_runtime::attach(devmcp)` in one bootstrap location. Keep that
 //!   branch local to startup code instead of pushing `#[cfg]` into widget code.
+//! - **Widget registry alone**: call [`DevMcp::set_widget_registry`] to record
+//!   the widgets of each frame without a runtime, and read the widgets of the
+//!   last finished frame with [`DevMcp::widgets`]. An app can use this in a
+//!   release build, such as to pick the widget under the pointer. Switch the
+//!   registry off while the app does not read it, because each recorded widget
+//!   costs time in each frame.
 //!
 //! # Instrumenting widgets
 //!
@@ -565,9 +571,26 @@ impl DevMcp {
     #[doc(hidden)]
     pub fn runtime_hooks(&self) -> Option<Arc<dyn RuntimeHooks>>;
 
+    /// Switches the widget registry on or off while no runtime is attached.
+    ///
+    /// While the registry is on, each frame records its widgets, and
+    /// [`DevMcp::widgets`] reads the widgets of the last finished frame. The
+    /// registry alone installs no input plugin, requests no repaint, and turns
+    /// on no identity warning, so an app can switch it on in a release build,
+    /// such as for a feature that picks a widget under the pointer. A frame
+    /// that the registry records costs more than an inert one, so switch it
+    /// off when the app no longer reads it. An attached runtime always records
+    /// the widgets, and this call does not change it.
+    pub fn set_widget_registry(&mut self, on: bool);
+
     /// Enable or disable verbose internal logging for DevMCP operations.
     #[must_use]
     pub fn verbose_logging(self, verbose_logging: bool) -> Self;
+
+    /// Returns the widgets that the last finished frame of `viewport_id`
+    /// recorded, in recording order. Returns none while the registry is off
+    /// and no runtime is attached.
+    pub fn widgets(&self, viewport_id: ViewportId) -> Vec<WidgetRegistryEntry>;
 }
 
 /// Configuration error returned while building a [`crate::DevMcp`] handle.

@@ -20,7 +20,7 @@ use crate::{
     idle::IdleRegistry,
     instrument::{ACTIVE, container, swallow_panic},
     registry::{Inner, lock},
-    types::{FixtureCall, FixtureResult, FixtureSpec},
+    types::{FixtureCall, FixtureResult, FixtureSpec, WidgetRegistryEntry},
 };
 
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_millis(250);
@@ -32,6 +32,9 @@ pub type AppShutdownHandler = Arc<dyn Fn() + Send + Sync>;
 enum DevMcpState {
     #[default]
     Inactive,
+    /// The app records its widgets for its own reads, through
+    /// [`DevMcp::widgets`], and no runtime is attached.
+    Registry(Arc<Inner>),
     Active(Arc<Inner>),
 }
 
@@ -485,6 +488,44 @@ impl DevMcp {
         matches!(self.state, DevMcpState::Active(_))
     }
 
+    /// Switches the widget registry on or off while no runtime is attached.
+    ///
+    /// While the registry is on, each frame records its widgets, and
+    /// [`DevMcp::widgets`] reads the widgets of the last finished frame. The
+    /// registry alone installs no input plugin, requests no repaint, and turns
+    /// on no identity warning, so an app can switch it on in a release build,
+    /// such as for a feature that picks a widget under the pointer. A frame
+    /// that the registry records costs more than an inert one, so switch it
+    /// off when the app no longer reads it. An attached runtime always records
+    /// the widgets, and this call does not change it.
+    pub fn set_widget_registry(&mut self, on: bool) {
+        match (&self.state, on) {
+            (DevMcpState::Inactive, true) => {
+                self.state = DevMcpState::Registry(Arc::new(Inner::new()));
+            }
+            (DevMcpState::Registry(_), false) => self.state = DevMcpState::Inactive,
+            _ => {}
+        }
+    }
+
+    /// Returns the widgets that the last finished frame of `viewport_id`
+    /// recorded, in recording order. Returns none while the registry is off
+    /// and no runtime is attached.
+    pub fn widgets(&self, viewport_id: egui::ViewportId) -> Vec<WidgetRegistryEntry> {
+        self.recorder()
+            .map(|inner| inner.widgets.widget_list(viewport_id))
+            .unwrap_or_default()
+    }
+
+    /// Returns the state that records the widgets: the registry, or the
+    /// attached runtime.
+    fn recorder(&self) -> Option<&Arc<Inner>> {
+        match &self.state {
+            DevMcpState::Inactive => None,
+            DevMcpState::Registry(inner) | DevMcpState::Active(inner) => Some(inner),
+        }
+    }
+
     #[doc(hidden)]
     pub fn inner_arc(&self) -> Option<Arc<Inner>> {
         self.inner().map(Arc::clone)
@@ -555,9 +596,10 @@ impl DevMcp {
         self
     }
 
+    /// Returns the state of the attached runtime.
     pub(crate) fn inner(&self) -> Option<&Arc<Inner>> {
         match &self.state {
-            DevMcpState::Inactive => None,
+            DevMcpState::Inactive | DevMcpState::Registry(_) => None,
             DevMcpState::Active(inner) => Some(inner),
         }
     }
@@ -566,6 +608,9 @@ impl DevMcp {
     ///
     /// Prefer [`FrameGuard`] over calling this directly.
     pub(crate) fn begin_frame(&self, ctx: &Context) -> bool {
+        if let DevMcpState::Registry(inner) = &self.state {
+            return begin_registry_frame(inner, ctx.viewport_id());
+        }
         let Some(inner) = self.inner() else {
             return false;
         };
@@ -615,6 +660,10 @@ impl DevMcp {
     ///
     /// Prefer [`FrameGuard`] over calling this directly.
     pub(crate) fn end_frame(&self, ctx: &Context, pushed: bool) {
+        if let DevMcpState::Registry(inner) = &self.state {
+            end_registry_frame(inner, ctx, pushed);
+            return;
+        }
         let Some(inner) = self.inner() else {
             return;
         };
@@ -757,6 +806,45 @@ impl DevMcp {
                 .events
                 .push(egui::Event::ModifiersChanged(current_modifiers));
         }
+    }
+}
+
+/// Begins a frame of the registry alone: the outermost frame of a viewport
+/// clears its widgets and makes the registry the recorder of the thread.
+/// Returns whether it pushed the recording stack.
+fn begin_registry_frame(inner: &Arc<Inner>, viewport_id: egui::ViewportId) -> bool {
+    if !inner.enter_viewport_frame(viewport_id) {
+        return false;
+    }
+    inner.widgets.clear_registry(viewport_id);
+    ACTIVE.with(|active| match active.try_borrow_mut() {
+        Ok(mut active) => {
+            active.push(Arc::clone(inner));
+            true
+        }
+        Err(_) => {
+            eprintln!("eguidev: begin_frame skipped; active already borrowed");
+            false
+        }
+    })
+}
+
+/// Ends a frame of the registry alone: the outermost frame of a viewport makes
+/// its widgets the widgets that [`DevMcp::widgets`] reads. A discarded frame
+/// keeps the widgets of the frame before it.
+fn end_registry_frame(inner: &Arc<Inner>, ctx: &Context, pushed: bool) {
+    let viewport_id = ctx.viewport_id();
+    if inner.exit_viewport_frame(viewport_id) && !ctx.will_discard() {
+        inner.widgets.finalize_registry(viewport_id);
+    }
+    if pushed {
+        ACTIVE.with(|active| {
+            if let Ok(mut active) = active.try_borrow_mut()
+                && active.last().is_some_and(|top| Arc::ptr_eq(top, inner))
+            {
+                active.pop();
+            }
+        });
     }
 }
 
@@ -1335,6 +1423,52 @@ mod inactive_tests {
 
         assert_eq!(hooks.frame_end_calls.load(AtomicOrdering::Relaxed), 1);
         assert_eq!(repaint_count.load(AtomicOrdering::Relaxed), 0);
+    }
+
+    #[test]
+    fn widget_registry_records_without_a_runtime() {
+        let mut devmcp = DevMcp::new();
+        let ctx = Context::default();
+        let frame = |devmcp: &DevMcp| {
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                frame_scope(devmcp, ui, "root", |ui| {
+                    let _response = ui.dev_button("registry.button", "Pick me");
+                });
+            })
+            .drop_without_applying_deltas();
+        };
+        frame(&devmcp);
+        assert!(devmcp.widgets(egui::ViewportId::ROOT).is_empty());
+
+        devmcp.set_widget_registry(true);
+        assert!(!devmcp.is_enabled(), "the registry attaches no runtime");
+        frame(&devmcp);
+        let widgets = devmcp.widgets(egui::ViewportId::ROOT);
+        let button = widgets
+            .iter()
+            .find(|entry| entry.id == "registry.button")
+            .expect("the button is recorded");
+        assert_eq!(button.label.as_deref(), Some("Pick me"));
+        assert!(button.visible);
+        assert!(
+            ctx.with_plugin::<AutomationPlugin, _>(|_| ()).is_none(),
+            "the registry installs no input plugin"
+        );
+        assert!(instrument::active_inner().is_none());
+
+        devmcp.set_widget_registry(false);
+        assert!(devmcp.widgets(egui::ViewportId::ROOT).is_empty());
+    }
+
+    #[test]
+    fn widget_registry_switch_keeps_an_attached_runtime() {
+        let inner = Arc::new(Inner::new());
+        let hooks: Arc<dyn RuntimeHooks> = Arc::new(CountingRuntimeHooks::default());
+        let mut devmcp = DevMcp::new().activate_runtime(inner, hooks);
+        devmcp.set_widget_registry(false);
+        assert!(devmcp.is_enabled());
+        devmcp.set_widget_registry(true);
+        assert!(devmcp.is_enabled());
     }
 
     #[test]

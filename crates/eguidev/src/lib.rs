@@ -46,6 +46,12 @@
 //!   optional `eguidev_runtime` dependency, then call
 //!   `eguidev_runtime::attach(devmcp)` in one bootstrap location. Keep that
 //!   branch local to startup code instead of pushing `#[cfg]` into widget code.
+//! - **Widget registry alone**: call [`DevMcp::set_widget_registry`] to record
+//!   the widgets of each frame without a runtime, and read the widgets of the
+//!   last finished frame with [`DevMcp::widgets`]. An app can use this in a
+//!   release build, such as to pick the widget under the pointer. Switch the
+//!   registry off while the app does not read it, because each recorded widget
+//!   costs time in each frame.
 //!
 //! # Instrumenting widgets
 //!
