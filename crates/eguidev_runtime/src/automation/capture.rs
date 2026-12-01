@@ -680,6 +680,7 @@ fn native_fallback_applies(viewport_id: egui::ViewportId) -> bool {
     cfg!(target_os = "macos") && viewport_id != egui::ViewportId::ROOT
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn crop_native_capture_to_viewport(
     image: egui::ColorImage,
     snapshot: &ViewportSnapshot,
@@ -713,6 +714,7 @@ pub(super) fn crop_native_capture_to_viewport(
     })
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn scaled_viewport_pixels(size: f32, pixels_per_point: f32) -> Result<usize, String> {
     let pixels = size * pixels_per_point;
     if !pixels.is_finite() || pixels < 0.0 {

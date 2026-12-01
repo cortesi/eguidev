@@ -116,11 +116,10 @@ fn mcp_endpoint_from(endpoint: Option<&OsStr>) -> McpEndpoint {
 /// the previously frontmost application. Call before the app's event loop
 /// starts. On other platforms this is a no-op.
 pub fn enable_background_launch_guard() {
-    if !automation_launch() {
-        return;
-    }
     #[cfg(target_os = "macos")]
-    macos::enable_background_launch_guard();
+    if automation_launch() {
+        macos::enable_background_launch_guard();
+    }
 }
 
 #[doc(hidden)]

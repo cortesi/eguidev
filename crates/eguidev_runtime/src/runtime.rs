@@ -1,8 +1,8 @@
 //! Embedded runtime attachment for DevMCP automation.
 
+use std::{any::Any, env, sync::Arc, thread};
 #[cfg(any(test, target_os = "macos"))]
-use std::pin::pin;
-use std::{any::Any, env, future::Future, sync::Arc, thread, time::Duration};
+use std::{future::Future, pin::pin, time::Duration};
 
 use egui::{Context, FullOutput};
 use eguidev::internal::{
@@ -11,7 +11,9 @@ use eguidev::internal::{
     registry::{Inner, viewport_id_to_string},
     viewports::OutputSnapshot,
 };
-use tokio::{sync::Notify, time::timeout};
+use tokio::sync::Notify;
+#[cfg(any(test, target_os = "macos"))]
+use tokio::time::timeout;
 
 #[cfg(target_os = "macos")]
 use crate::macos::{
@@ -28,6 +30,7 @@ use crate::{
     server::start_server,
 };
 
+#[cfg(target_os = "macos")]
 const PRESENTATION_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
@@ -163,6 +166,7 @@ impl Runtime {
         Ok(())
     }
 
+    #[cfg(any(test, target_os = "macos"))]
     async fn await_frame_notification(
         &self,
         notified: impl Future<Output = ()>,

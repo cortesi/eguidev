@@ -30,6 +30,7 @@ pub fn parse_client_capabilities(
 }
 
 /// Presentation requests held by connected automation sessions.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PresentationSession {
     prior_activation_policy: Option<i64>,
@@ -38,6 +39,7 @@ pub struct PresentationSession {
 }
 
 /// Main-thread policy actions for one session transition.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresentationTransition {
     /// Policy to apply after the transition, if one is known.
@@ -46,6 +48,7 @@ pub struct PresentationTransition {
     pub(crate) deactivate: bool,
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl PresentationSession {
     /// Update the requested presentation and capture the policy for a new
     /// session.
