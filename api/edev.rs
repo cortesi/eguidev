@@ -38,6 +38,9 @@ pub enum EdevError {
     /// Fixture operation failure.
     #[error("fixture failed: {0}")]
     FixtureFailed(String),
+    /// Gallery capture or check failure.
+    #[error("gallery failed: {0}")]
+    GalleryFailed(String),
     /// Instance registry error.
     #[error("instance registry error: {0}")]
     InstanceRegistry(String),
@@ -54,7 +57,7 @@ impl EdevError {
     /// Return the process exit code that reports this error, so that a caller
     /// can tell a failed script from a failed run:
     ///
-    /// - 1: a smoke suite, a script evaluation, or a fixture failed.
+    /// - 1: a smoke suite, a script evaluation, a fixture, or a gallery failed.
     /// - 2: the arguments or the configuration file are invalid.
     /// - 3: the run failed outside the scripts: the app start, a forced
     ///   shutdown, MCP, I/O, the instance registry, or the recording.

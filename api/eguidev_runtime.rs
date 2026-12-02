@@ -318,6 +318,14 @@ pub fn automation_launch() -> bool;
 /// Check one tenant source against the exact checked-in public declaration.
 pub fn check_script_source(source_name: &str, source: &str) -> Result<(), ScriptCheckError>;
 
+/// Check one script and the modules that it requires against the public API,
+/// as an evaluation with these modules checks it.
+pub fn check_script_source_with_modules(
+    source_name: &str,
+    source: &str,
+    modules: &ScriptModules,
+) -> Result<(), ScriptCheckError>;
+
 /// Keep a background-launched app from taking focus for its whole run.
 ///
 /// On macOS this enables the activation guard: while the automation
