@@ -167,6 +167,13 @@ flags are omitted, then shuts the app down after the eval; it does not attach to
 already-running `edev mcp` app. The instruction limit is a runaway-script backstop. Increase it
 independently of the wall-clock timeout for intentional long-running stress scripts.
 
+## Gallery
+
+`smoketest/gallery/10_demo.luau` is the gallery of the demo app, and the test of `edev gallery`.
+`edev gallery` publishes it to `tmp/gallery/`, with one export to `tmp/gallery-export/`. `edev
+smoke` runs the same pages in check mode. The page module is `crates/edev/luau/gallery.luau`, which
+edev renders with the `[gallery]` config of each run.
+
 ## Background automation (occluded windows)
 
 Stock eframe 0.37 stops running `App::ui` and painting when a window is minimized or

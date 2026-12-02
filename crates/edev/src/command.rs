@@ -25,6 +25,7 @@ pub async fn run() -> Result<(), EdevError> {
         EdevCommand::Eval(config) => run_eval(config).await,
         EdevCommand::Dump(config) => run_dump(config).await,
         EdevCommand::Fixture(config) => run_fixture(config).await,
+        EdevCommand::Gallery(config) => gallery::run_gallery(config).await,
     }
 }
 

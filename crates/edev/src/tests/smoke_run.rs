@@ -1,7 +1,7 @@
 //! Tests of the smoke run and its failure bundles.
 
 use super::*;
-use crate::config::CursorConfig;
+use crate::config::{CursorConfig, GallerySpec};
 
 #[test]
 fn stable_hash8_is_deterministic_and_path_sensitive() {
@@ -158,6 +158,7 @@ async fn run_smoke_suite_writes_deterministic_failure_bundle() {
         collection_timeout_ms: 1_000,
     };
     let config = SmokeConfig {
+        gallery: GallerySpec::default(),
         launch: Some(test_config(tempdir.path().to_path_buf())),
         suite: SuiteConfig {
             suite_dir,
@@ -283,6 +284,7 @@ async fn run_smoke_suite_writes_round_suffixed_failure_bundles() {
         collection_timeout_ms: 1_000,
     };
     let config = SmokeConfig {
+        gallery: GallerySpec::default(),
         launch: Some(test_config(tempdir.path().to_path_buf())),
         suite: SuiteConfig {
             suite_dir,
@@ -363,6 +365,7 @@ async fn run_smoke_suite_preserves_failure_when_bundle_write_fails() {
         collection_timeout_ms: 1_000,
     };
     let config = SmokeConfig {
+        gallery: GallerySpec::default(),
         launch: Some(test_config(tempdir.path().to_path_buf())),
         suite: SuiteConfig {
             suite_dir,

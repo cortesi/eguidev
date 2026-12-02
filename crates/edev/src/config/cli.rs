@@ -72,6 +72,19 @@ pub(super) struct EvalCliOptions {
 }
 
 #[derive(Debug, Default, Clone)]
+pub(super) struct GalleryCliOptions {
+    pub(super) common: CommonCliOptions,
+    pub(super) only: Option<String>,
+    pub(super) check: bool,
+    pub(super) render_only: bool,
+    pub(super) append: bool,
+    pub(super) open: bool,
+    pub(super) script_timeout_secs: Option<u64>,
+    pub(super) args: ScriptArgs,
+    pub(super) module_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Default, Clone)]
 pub(super) struct DumpCliOptions {
     pub(super) common: CommonCliOptions,
     pub(super) fixture: Option<String>,
@@ -124,6 +137,8 @@ pub(super) enum CliCommand {
     Fixtures(FixturesArgs),
     /// Start the app, apply a fixture, and keep running.
     Fixture(FixtureArgs),
+    /// Capture the screenshot gallery of the `[gallery]` config.
+    Gallery(GalleryArgs),
 }
 
 #[derive(Debug, Args, Clone)]
@@ -255,6 +270,39 @@ pub(super) struct EvalArgs {
     /// Override the Luau instruction backstop.
     #[arg(long = "script-max-instructions")]
     pub(super) script_max_instructions: Option<u64>,
+    /// Pass a typed script arg.
+    #[arg(long = "arg", value_parser = parse_script_arg_cli)]
+    pub(super) args: Vec<(String, ScriptArgValue)>,
+    /// Make every `.luau` file below this directory available through
+    /// `require`.
+    #[arg(long = "module-dir")]
+    pub(super) module_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub(super) struct GalleryArgs {
+    #[command(flatten)]
+    pub(super) common: CommonArgs,
+    /// Run only the scripts whose file name contains this text, and publish
+    /// a partial gallery beside the full one.
+    #[arg(long)]
+    pub(super) only: Option<String>,
+    /// Run each page with its assertions, and capture nothing.
+    #[arg(long, action = ArgAction::SetTrue, conflicts_with_all = ["render_only", "append", "open"])]
+    pub(super) check: bool,
+    /// Write the viewer again from the published manifest, with no capture.
+    #[arg(long = "render-only", action = ArgAction::SetTrue, conflicts_with_all = ["only", "append"])]
+    pub(super) render_only: bool,
+    /// Add the captured pages to the published gallery. A page with the id of
+    /// a published page replaces it.
+    #[arg(long, action = ArgAction::SetTrue, conflicts_with = "only")]
+    pub(super) append: bool,
+    /// Open the viewer when the run ends.
+    #[arg(long, action = ArgAction::SetTrue)]
+    pub(super) open: bool,
+    /// Override the per-script timeout.
+    #[arg(long = "script-timeout-secs")]
+    pub(super) script_timeout_secs: Option<u64>,
     /// Pass a typed script arg.
     #[arg(long = "arg", value_parser = parse_script_arg_cli)]
     pub(super) args: Vec<(String, ScriptArgValue)>,
@@ -401,6 +449,24 @@ impl From<EvalArgs> for EvalCliOptions {
             out_dir: args.out_dir,
             script_timeout_secs: args.script_timeout_secs,
             script_max_instructions: args.script_max_instructions,
+            args: script_args,
+            module_dir: args.module_dir,
+        }
+    }
+}
+
+impl From<GalleryArgs> for GalleryCliOptions {
+    fn from(args: GalleryArgs) -> Self {
+        let mut script_args = ScriptArgs::default();
+        script_args.extend(args.args);
+        Self {
+            common: args.common.into(),
+            only: args.only,
+            check: args.check,
+            render_only: args.render_only,
+            append: args.append,
+            open: args.open,
+            script_timeout_secs: args.script_timeout_secs,
             args: script_args,
             module_dir: args.module_dir,
         }

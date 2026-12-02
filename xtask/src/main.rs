@@ -13,7 +13,7 @@ use std::{
 };
 
 use clap::{Args as ClapArgs, Parser, Subcommand};
-use eguidev_runtime::check_script_source;
+use eguidev_runtime::{ScriptModules, check_script_source_with_modules};
 use serde_json::{Value, json};
 use tmcp::{
     Client,
@@ -302,19 +302,29 @@ fn smoke_edev(args: &SmokeEdevArgs) -> Result<(), Box<dyn Error>> {
 }
 
 /// Type-check every checked-in Luau script against the runtime declaration.
+/// Each script sees the built-in `edev/gallery` module, as edev offers it.
 fn check_luau_scripts() -> Result<(), Box<dyn Error>> {
+    let mut modules = ScriptModules::new();
+    modules.insert(
+        "edev/gallery.luau".to_string(),
+        fs::read_to_string(workspace_root()?.join("crates/edev/luau/gallery.luau"))?,
+    );
     for source_path in luau_sources()? {
         let source = fs::read_to_string(&source_path)?;
-        check_luau_source(&source_path, &source)?;
+        check_luau_source(&source_path, &source, &modules)?;
     }
 
     Ok(())
 }
 
 /// Check one Luau source against the runtime's exact declaration environment.
-fn check_luau_source(path: &Path, source: &str) -> Result<(), Box<dyn Error>> {
+fn check_luau_source(
+    path: &Path,
+    source: &str,
+    modules: &ScriptModules,
+) -> Result<(), Box<dyn Error>> {
     let source_name = path.to_string_lossy().replace('\\', "/");
-    check_script_source(&source_name, source)
+    check_script_source_with_modules(&source_name, source, modules)
         .map_err(|error| format!("Luau check failed for {}:\n{error}", path.display()).into())
 }
 

@@ -165,6 +165,91 @@ N milliseconds before the action, for a video that people watch at normal
 speed. Set the defaults in the `[record]` table of `.edev.toml`. A script can
 also turn the cursor on with `eguidev.configure({ cursor = true })`.
 
+## Screenshot gallery
+
+`edev gallery` captures the screens of an app and publishes a static gallery: a
+page of screenshots, grouped and captioned, that a reviewer opens in a browser.
+A reviewer can thus check a UI change without running the app.
+
+The gallery uses the same fixtures as the smoke tests. A **page** is a fixture,
+the actions that put the app into the state to show, and the metadata that the
+viewer groups it by. A gallery script declares its pages with the built-in
+`edev/gallery` module, and returns them:
+
+```luau
+local gallery = require("edev/gallery")
+
+return gallery.pages({
+    {
+        id = "settings-empty",
+        group = "Settings",
+        title = "No accounts",
+        caption = "A first run offers to add an account.",
+        tags = { "empty" },
+        fixture = "app.settings",
+        params = { accounts = 0 },
+        marker = "settings.add_account",
+        prepare = function(viewport, size)
+            eguidev.widget("settings.tab.accounts"):click()
+        end,
+    },
+})
+```
+
+Each page captures at each window size of the config. Optional fields select a
+named viewport or a widget as the target (`target = { viewport = "hud" }`), keep
+the window at its own size (`resize = false`), walk a scroll area in frames
+(`scroll`), assert more before the capture (`check`), and limit the sizes
+(`sizes`).
+
+Each page asserts what it captures: its marker must be present, and its check
+must pass. Thus a page is also a test. `edev smoke` offers the module in check
+mode, so gallery scripts in the smoke suite run with their assertions and no
+capture. `edev gallery --check` does the same for the gallery scripts alone.
+
+Configure the gallery in `.edev.toml`:
+
+```toml
+[gallery]
+suite_dir = "smoketest/gallery"
+out_dir = "gallery"
+title = "My App"
+index_size = "small"
+sizes = [
+  { name = "small", width = 900, height = 640 },
+  { name = "large", width = 1440, height = 900 },
+]
+
+# A shot that the run also writes as PNG to a fixed path, such as a README image.
+[[gallery.export]]
+page = "settings-empty"
+size = "large"
+path = "docs/images/settings.png"
+```
+
+A run captures each script in its own app session. It publishes only when each
+step passes, so a failed run keeps the last good gallery. A page that fails is
+listed in a banner of the viewer, and the run exits with status 1. The run
+compares each image with the last gallery and marks each page as new, changed,
+or unchanged. The viewer can show only the changed pages, which is what the
+reviewer of a change needs. Animated content, such as a spinner, shows as
+changed on each run, so a fixture should freeze it.
+
+The published directory belongs to the run. Keep its images out of Git, for
+example with `gallery/*.jpg` in `.gitignore`. The manifest `gallery.json` and the
+viewer `index.html` can stay in Git, so that a diff shows which pages changed.
+
+| Option | Behavior |
+| --- | --- |
+| `--only TEXT` | Capture the scripts whose file name contains TEXT, and publish beside the full gallery. |
+| `--check` | Run each page with its assertions, and capture nothing. |
+| `--append` | Add the pages of this run to the published gallery. A page replaces the page of the same id. |
+| `--open` | Open the viewer when the run ends. |
+| `--render-only` | Write the viewer again from the published manifest. |
+
+`jpegoptim`, when installed, rewrites each image losslessly as a progressive
+JPEG without metadata.
+
 ## Agent automation
 
 Register the `edev` launcher as an MCP server. For example, with Claude Code:

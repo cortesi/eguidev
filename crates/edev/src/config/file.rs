@@ -13,6 +13,8 @@ pub(super) struct FileConfig {
     pub(super) mcp: FileMcpConfig,
     #[serde(default)]
     pub(super) record: FileRecordConfig,
+    #[serde(default)]
+    pub(super) gallery: FileGalleryConfig,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
@@ -43,6 +45,30 @@ pub(super) struct FileSmokeConfig {
     pub(super) module_dir: Option<PathBuf>,
     #[serde(default)]
     pub(super) args: ScriptArgs,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileGalleryConfig {
+    pub(super) suite_dir: Option<PathBuf>,
+    pub(super) out_dir: Option<PathBuf>,
+    pub(super) title: Option<String>,
+    pub(super) index_size: Option<String>,
+    pub(super) thumbnail_edge: Option<u32>,
+    pub(super) script_timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub(super) sizes: Vec<GallerySize>,
+    #[serde(default)]
+    pub(super) export: Vec<FileGalleryExport>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileGalleryExport {
+    pub(super) page: String,
+    pub(super) size: Option<String>,
+    pub(super) frame: Option<u32>,
+    pub(super) path: PathBuf,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]

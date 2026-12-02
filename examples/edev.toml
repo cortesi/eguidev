@@ -126,3 +126,40 @@ command = [
 # normal speed. Zero moves the cursor with the input, for a video that a
 # person steps through. `--pace-ms N` overrides it for one run.
 # pace_ms = 0
+
+
+# -- Screenshot gallery (edev gallery) ----------------------------------
+
+[gallery]
+
+# The gallery scripts. Each returns `require("edev/gallery").pages({...})`.
+# A directory below the smoke suite runs as part of `edev smoke` too, in check
+# mode: each page runs with its assertions and captures nothing.
+# suite_dir = "smoketest/gallery"
+
+# The published gallery. The run owns this directory: it replaces it on each
+# capture. Keep `gallery/*.jpg` out of Git.
+# out_dir = "gallery"
+
+# The title of the viewer. The default is the name of the config directory.
+# title = "My App"
+
+# The window sizes of each page, in order, and the size of the thumbnails.
+# sizes = [
+#   { name = "small", width = 900, height = 640 },
+#   { name = "large", width = 1440, height = 900 },
+# ]
+# index_size = "small"
+# thumbnail_edge = 640
+
+# The timeout of one gallery script, which captures each of its pages at each
+# size.
+# script_timeout_secs = 600
+
+# A shot that a capture run also writes as PNG to a fixed path, such as a README
+# image. `size` defaults to `index_size`, and is `native` for a page with
+# `resize = false`. `frame` defaults to 1.
+# [[gallery.export]]
+# page = "settings-empty"
+# size = "large"
+# path = "docs/images/settings.png"

@@ -23,3 +23,18 @@ args = {}
 [mcp]
 verbose = false
 idle_shutdown_after_secs = 1200
+
+[gallery]
+suite_dir = "./smoketest/gallery"
+out_dir = "./tmp/gallery"
+title = "eguidev demo"
+index_size = "small"
+sizes = [
+  { name = "small", width = 800, height = 600 },
+  { name = "large", width = 1200, height = 800 },
+]
+
+[[gallery.export]]
+page = "basic-default"
+size = "large"
+path = "./tmp/gallery-export/basic-default.png"

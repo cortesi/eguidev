@@ -9,7 +9,10 @@ pub async fn run_smoke_suite(
     config: &SmokeConfig,
     bundle_context: Option<BundleContext>,
 ) -> Result<SuiteResult, EdevError> {
-    let modules = load_script_modules(config.module_dir.as_deref())?;
+    let mut modules = load_script_modules(config.module_dir.as_deref())?;
+    // Each gallery page is also a test: smoke runs the pages of a gallery
+    // script with their assertions, and captures nothing.
+    gallery::add_module(&mut modules, &config.gallery, true);
     if let Some(context) = bundle_context.as_ref()
         && let Err(error) = prune_previous_bundles(&context.dir)
     {

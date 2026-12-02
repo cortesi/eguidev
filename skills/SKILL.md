@@ -95,6 +95,11 @@ Prefer programmatic inspection:
 
 Return `ImageRef` values when the MCP response should include image blocks.
 
+A change to the screens of an app ends with `edev gallery`, when the project has a `[gallery]`
+config. The gallery is the proof of the change: name the gallery and the pages that the run reports
+as new or changed. A new screen gets a page in a gallery script: its fixture, its actions, its
+marker, and its metadata.
+
 ## Conditions and waits
 
 The wrong wait is the main source of flaky automation. Use the shared condition model:

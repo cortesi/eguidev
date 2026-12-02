@@ -60,6 +60,7 @@ mod command;
 mod config;
 mod failure_bundle;
 mod fixture_projection;
+mod gallery;
 mod instance_registry;
 mod lifecycle;
 mod mcp_server;
@@ -149,6 +150,9 @@ pub enum EdevError {
     /// Fixture operation failure.
     #[error("fixture failed: {0}")]
     FixtureFailed(String),
+    /// Gallery capture or check failure.
+    #[error("gallery failed: {0}")]
+    GalleryFailed(String),
     /// Instance registry error.
     #[error("instance registry error: {0}")]
     InstanceRegistry(String),
@@ -165,13 +169,16 @@ impl EdevError {
     /// Return the process exit code that reports this error, so that a caller
     /// can tell a failed script from a failed run:
     ///
-    /// - 1: a smoke suite, a script evaluation, or a fixture failed.
+    /// - 1: a smoke suite, a script evaluation, a fixture, or a gallery failed.
     /// - 2: the arguments or the configuration file are invalid.
     /// - 3: the run failed outside the scripts: the app start, a forced
     ///   shutdown, MCP, I/O, the instance registry, or the recording.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::SmokeFailed(_) | Self::EvalFailed(_) | Self::FixtureFailed(_) => 1,
+            Self::SmokeFailed(_)
+            | Self::EvalFailed(_)
+            | Self::FixtureFailed(_)
+            | Self::GalleryFailed(_) => 1,
             Self::InvalidArgs(_) => 2,
             Self::Mcp(_)
             | Self::Io(_)

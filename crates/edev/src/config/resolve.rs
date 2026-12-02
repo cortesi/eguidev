@@ -57,6 +57,159 @@ pub(super) fn resolve_dump_config(
     })
 }
 
+pub(super) fn resolve_gallery_config(
+    cli: GalleryCliOptions,
+    loaded: Option<&LoadedConfig>,
+    current_dir: &Path,
+) -> Result<GalleryConfig, EdevError> {
+    let file_base_dir = loaded
+        .and_then(|config| config.path.parent())
+        .unwrap_or(current_dir);
+    let file_gallery = loaded
+        .map(|config| config.file.gallery.clone())
+        .unwrap_or_default();
+    let file_smoke = loaded.map(|config| &config.file.smoke);
+    let mode = if cli.check {
+        GalleryMode::Check
+    } else if cli.render_only {
+        GalleryMode::RenderOnly
+    } else {
+        GalleryMode::Capture
+    };
+    let timeout = Duration::from_secs(
+        cli.script_timeout_secs
+            .or(file_gallery.script_timeout_secs)
+            .unwrap_or(DEFAULT_GALLERY_SCRIPT_TIMEOUT_SECS),
+    );
+    let launch = match mode {
+        GalleryMode::RenderOnly => None,
+        GalleryMode::Capture | GalleryMode::Check => Some(
+            resolve_launch_config(&cli.common, loaded, current_dir)?
+                .with_script_timeout(Some(timeout)),
+        ),
+    };
+    let spec = resolve_gallery_spec(loaded, current_dir)?;
+    let suite_dir = without_current_dirs(&resolve_path(
+        None,
+        file_gallery.suite_dir.as_ref(),
+        current_dir,
+        file_base_dir,
+        &file_base_dir.join(DEFAULT_GALLERY_SUITE_DIR),
+    ));
+    let out_dir = without_current_dirs(&resolve_path(
+        None,
+        file_gallery.out_dir.as_ref(),
+        current_dir,
+        file_base_dir,
+        &file_base_dir.join(DEFAULT_GALLERY_OUT_DIR),
+    ));
+    let title = file_gallery.title.unwrap_or_else(|| {
+        file_base_dir
+            .file_name()
+            .and_then(OsStr::to_str)
+            .unwrap_or("Gallery")
+            .to_string()
+    });
+    let mut args = file_smoke
+        .map(|smoke| smoke.args.clone())
+        .unwrap_or_default();
+    args.extend(cli.args);
+    Ok(GalleryConfig {
+        launch,
+        suite_dir,
+        out_dir,
+        title,
+        spec,
+        timeout,
+        max_instructions: file_smoke.and_then(|smoke| smoke.script_max_instructions),
+        args,
+        module_dir: resolve_optional_path(
+            cli.module_dir.as_ref(),
+            file_smoke.and_then(|smoke| smoke.module_dir.as_ref()),
+            current_dir,
+            file_base_dir,
+        ),
+        mode,
+        only: cli.only,
+        append: cli.append,
+        open: cli.open,
+    })
+}
+
+/// Resolve the sizes and exports of the `[gallery]` config.
+pub(super) fn resolve_gallery_spec(
+    loaded: Option<&LoadedConfig>,
+    current_dir: &Path,
+) -> Result<GallerySpec, EdevError> {
+    let file_base_dir = loaded
+        .and_then(|config| config.path.parent())
+        .unwrap_or(current_dir);
+    let file_gallery = loaded.map(|config| &config.file.gallery);
+    let sizes = match file_gallery {
+        Some(gallery) if !gallery.sizes.is_empty() => gallery.sizes.clone(),
+        _ => GallerySpec::default().sizes,
+    };
+    validate_gallery_sizes(&sizes)?;
+    let index_size = file_gallery
+        .and_then(|gallery| gallery.index_size.clone())
+        .unwrap_or_else(|| sizes[0].name.clone());
+    if !sizes.iter().any(|size| size.name == index_size) {
+        return Err(EdevError::InvalidArgs(format!(
+            "gallery.index_size \"{index_size}\" is not a size of gallery.sizes"
+        )));
+    }
+    let exports = file_gallery
+        .map(|gallery| gallery.export.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|export| GalleryExport {
+            page: export.page.clone(),
+            size: export.size.clone().unwrap_or_else(|| index_size.clone()),
+            frame: export.frame.unwrap_or(1),
+            path: without_current_dirs(&absolutize_path(&export.path, file_base_dir)),
+        })
+        .collect();
+    Ok(GallerySpec {
+        sizes,
+        index_size,
+        thumbnail_edge: file_gallery
+            .and_then(|gallery| gallery.thumbnail_edge)
+            .unwrap_or(DEFAULT_GALLERY_THUMBNAIL_EDGE),
+        exports,
+    })
+}
+
+/// Reject sizes that cannot name image files or a window.
+fn validate_gallery_sizes(sizes: &[GallerySize]) -> Result<(), EdevError> {
+    let mut seen = BTreeMap::new();
+    for size in sizes {
+        let safe = !size.name.is_empty()
+            && size
+                .name
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+        if !safe || size.name == "native" || size.name == "thumb" {
+            return Err(EdevError::InvalidArgs(format!(
+                "gallery size name \"{}\" must be letters, digits, `-` or `_`, and not `native` or `thumb`",
+                size.name
+            )));
+        }
+        if size.width == 0 || size.height == 0 {
+            return Err(EdevError::InvalidArgs(format!(
+                "gallery size \"{}\" must have a width and a height",
+                size.name
+            )));
+        }
+        if seen.insert(size.name.clone(), ()).is_some() {
+            return Err(EdevError::InvalidArgs(format!(
+                "gallery size \"{}\" appears twice",
+                size.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_eval_config(
     cli: EvalCliOptions,
     loaded: Option<&LoadedConfig>,
@@ -223,6 +376,7 @@ pub(super) fn resolve_smoke_config(
         bundle_dir,
         module_dir,
         cursor: CursorConfig::default(),
+        gallery: resolve_gallery_spec(loaded, current_dir)?,
     })
 }
 
@@ -362,6 +516,13 @@ pub(super) fn resolve_optional_path(
         .map(|path| absolutize_path(path, current_dir))
         .or_else(|| file.map(|path| absolutize_path(path, file_base_dir)))?;
     Some(path.canonicalize().unwrap_or(path))
+}
+
+/// `path` without its `.` components, so that a printed path reads cleanly.
+fn without_current_dirs(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|component| !matches!(component, Component::CurDir))
+        .collect()
 }
 
 pub(super) fn absolutize_path(path: &Path, base_dir: &Path) -> PathBuf {

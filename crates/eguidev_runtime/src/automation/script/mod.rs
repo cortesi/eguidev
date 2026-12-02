@@ -11,7 +11,7 @@ mod typecheck;
 mod types;
 mod value;
 
-pub use kernel::run_script_eval_with_modules;
+pub use kernel::{check_source_with_modules, run_script_eval_with_modules};
 pub use typecheck::{CheckFailure, check_source, warm_checker_baseline};
 pub use types::{
     FixtureApplication, ScriptArgValue, ScriptArgs, ScriptAssertion, ScriptErrorInfo,

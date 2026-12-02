@@ -8,7 +8,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs,
     iter::once,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 
@@ -18,7 +18,7 @@ use eguidev_runtime::{
     ScriptArgValue, ScriptArgs,
     smoke::{SuiteConfig, SuiteRunMode},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "macos"))]
 use tokio::process::Command;
 
@@ -41,6 +41,10 @@ const DEFAULT_SUITE_TIMEOUT_SECS: u64 = 600;
 const DEFAULT_SCRIPT_TIMEOUT_SECS: u64 = 60;
 const DEFAULT_IDLE_SHUTDOWN_AFTER_SECS: u64 = 20 * 60;
 const DEFAULT_SHUTDOWN_GRACE_SECS: u64 = 30;
+const DEFAULT_GALLERY_SUITE_DIR: &str = "smoketest/gallery";
+const DEFAULT_GALLERY_OUT_DIR: &str = "gallery";
+const DEFAULT_GALLERY_SCRIPT_TIMEOUT_SECS: u64 = 600;
+const DEFAULT_GALLERY_THUMBNAIL_EDGE: u32 = 640;
 
 #[derive(Debug, Clone)]
 /// Fully resolved app launch configuration.
@@ -111,6 +115,9 @@ pub struct SmokeConfig {
     pub(crate) module_dir: Option<PathBuf>,
     /// The cursor overlay of each script of the suite.
     pub(crate) cursor: CursorConfig,
+    /// The sizes of the built-in `edev/gallery` module, which smoke offers
+    /// in check mode.
+    pub(crate) gallery: GallerySpec,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -152,6 +159,109 @@ pub struct EvalConfig {
     /// Optional root directory whose Luau files are available through
     /// `require`.
     pub(crate) module_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+/// One named window size of a gallery.
+pub struct GallerySize {
+    /// The name of the size, such as `small`. It names the image files.
+    pub name: String,
+    /// Inner width in points.
+    pub width: u32,
+    /// Inner height in points.
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// One gallery shot that a run also writes to a fixed path, such as a README
+/// screenshot.
+pub struct GalleryExport {
+    /// The page id.
+    pub(crate) page: String,
+    /// The size name: a size of the config, or `native` for a page that does
+    /// not resize its window.
+    pub(crate) size: String,
+    /// The scroll frame, from 1.
+    pub(crate) frame: u32,
+    /// Absolute destination of the PNG image.
+    pub(crate) path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the built-in `edev/gallery` module captures: the part of the
+/// `[gallery]` config that a page script sees. `edev smoke` offers the module
+/// too, in check mode, so that each gallery page also runs as a smoke test.
+pub struct GallerySpec {
+    /// The window sizes of each page, in order.
+    pub(crate) sizes: Vec<GallerySize>,
+    /// The size whose shots make the thumbnails.
+    pub(crate) index_size: String,
+    /// The long edge of a thumbnail in pixels.
+    pub(crate) thumbnail_edge: u32,
+    /// The images that a run writes to fixed paths.
+    pub(crate) exports: Vec<GalleryExport>,
+}
+
+impl Default for GallerySpec {
+    /// One window size of 1024 x 768, the thumbnail edge of the default, and
+    /// no exports: the spec of a project without a `[gallery]` table.
+    fn default() -> Self {
+        Self {
+            sizes: vec![GallerySize {
+                name: "default".to_string(),
+                width: 1024,
+                height: 768,
+            }],
+            index_size: "default".to_string(),
+            thumbnail_edge: DEFAULT_GALLERY_THUMBNAIL_EDGE,
+            exports: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What one `edev gallery` run does.
+pub enum GalleryMode {
+    /// Capture every page and publish the gallery.
+    Capture,
+    /// Run every page with its assertions, and capture nothing.
+    Check,
+    /// Write the viewer again from the published manifest.
+    RenderOnly,
+}
+
+#[derive(Debug, Clone)]
+/// Resolved configuration for `edev gallery`.
+pub struct GalleryConfig {
+    /// Shared app launch settings. Render-only mode does not launch the app.
+    pub(crate) launch: Option<LaunchConfig>,
+    /// The directory of the page scripts.
+    pub(crate) suite_dir: PathBuf,
+    /// The published gallery.
+    pub(crate) out_dir: PathBuf,
+    /// The title of the viewer.
+    pub(crate) title: String,
+    /// The sizes and exports that the page module captures.
+    pub(crate) spec: GallerySpec,
+    /// Per-script timeout.
+    pub(crate) timeout: Duration,
+    /// Optional Luau instruction backstop for each script.
+    pub(crate) max_instructions: Option<u64>,
+    /// Args passed to each script, merged over `[smoke].args`.
+    pub(crate) args: ScriptArgs,
+    /// Optional root directory whose Luau files are available through
+    /// `require`, besides the built-in `edev/gallery` module.
+    pub(crate) module_dir: Option<PathBuf>,
+    /// What the run does.
+    pub(crate) mode: GalleryMode,
+    /// Run only the scripts whose file name contains this text, and publish a
+    /// partial gallery beside the full one.
+    pub(crate) only: Option<String>,
+    /// Add the captured pages to the published gallery instead of replacing it.
+    pub(crate) append: bool,
+    /// Open the viewer when the run ends.
+    pub(crate) open: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -210,6 +320,8 @@ pub enum EdevCommand {
     Dump(DumpConfig),
     /// Start the app and list or apply a fixture.
     Fixture(FixtureConfig),
+    /// Capture or check the screenshot gallery.
+    Gallery(GalleryConfig),
     /// Render scripting API documentation and exit.
     Docs,
     /// Render help text and exit.
@@ -311,6 +423,15 @@ impl EdevCommand {
                 let mut options = FixtureCliOptions::from(cli);
                 options.common.command = app_argv;
                 Ok(Self::Fixture(resolve_fixture_config(
+                    options,
+                    loaded.as_ref(),
+                    &current_dir,
+                )?))
+            }
+            CliCommand::Gallery(cli) => {
+                let mut options = GalleryCliOptions::from(cli);
+                options.common.command = app_argv;
+                Ok(Self::Gallery(resolve_gallery_config(
                     options,
                     loaded.as_ref(),
                     &current_dir,

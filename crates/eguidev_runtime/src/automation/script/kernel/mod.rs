@@ -311,6 +311,29 @@ fn load(
     .map_err(|error| runtime_error(format!("failed to load Ruau chunk: {error}")))
 }
 
+/// Check one script and the modules that it requires against the public API,
+/// as an evaluation with these modules checks it.
+pub fn check_source_with_modules(
+    source_name: &str,
+    source: &str,
+    modules: &ScriptModules,
+) -> Result<(), CheckFailure> {
+    match script_module_source(modules) {
+        Ok(None) => check_source(source_name, source),
+        Ok(Some(provider)) => {
+            let provider: Arc<dyn SourceProvider> = provider;
+            check_source_graph(source_name, source, provider)
+        }
+        Err(error) => Err(CheckFailure {
+            error_type: "typecheck",
+            message: error.message.clone(),
+            line: None,
+            column: None,
+            diagnostics: vec![error.message],
+        }),
+    }
+}
+
 fn script_module_source(
     modules: &ScriptModules,
 ) -> Result<Option<Arc<InMemorySource>>, ScriptErrorInfo> {

@@ -782,6 +782,7 @@ dependencies = [
  "clap",
  "eguidev",
  "eguidev_runtime",
+ "image",
  "libc",
  "libproc",
  "objc2 0.6.5",
@@ -2857,6 +2858,7 @@ version = "0.1.0"
 name = "ruau-syntax"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "serde",
  "serde_json",
  "stacker",

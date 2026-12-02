@@ -130,7 +130,10 @@ pub use crate::{
         FixtureApplication, ScriptArgValue, ScriptArgs, ScriptAssertion, ScriptErrorInfo,
         ScriptEvalOptions, ScriptEvalOutcome, ScriptEvalRequest, ScriptImageInfo, ScriptLocation,
         ScriptModules, ScriptTiming,
-        script::{CheckFailure as ScriptCheckError, check_source as check_script_source},
+        script::{
+            CheckFailure as ScriptCheckError, check_source as check_script_source,
+            check_source_with_modules as check_script_source_with_modules,
+        },
     },
     egui_diagnostics::{
         EguiDiagnostic, EguiDiagnosticBatch, EguiDiagnosticKind, EguiDiagnosticSeverity,
