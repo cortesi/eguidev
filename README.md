@@ -232,8 +232,22 @@ step passes, so a failed run keeps the last good gallery. A page that fails is
 listed in a banner of the viewer, and the run exits with status 1. The run
 compares each image with the last gallery and marks each page as new, changed,
 or unchanged. The viewer can show only the changed pages, which is what the
-reviewer of a change needs. Animated content, such as a spinner, shows as
-changed on each run, so a fixture should freeze it.
+reviewer of a change needs.
+
+A gallery image must be the same on each run. Animated content, such as a
+spinner, shows as changed on each run, so a fixture should freeze it. An app
+with an animation that the gallery must show gives its fixtures params for the
+seed and the time, and steps the animation to that time on a fixed clock.
+Content that grows over time can wait in `prepare` for a condition on a
+diagnostic:
+
+```luau
+prepare = function()
+    eguidev.wait(function()
+        return eguidev.diagnostic("render").complete == true
+    end, { timeout_ms = 30000 })
+end,
+```
 
 The published directory belongs to the run. Keep its images out of Git, for
 example with `gallery/*.jpg` in `.gitignore`. The manifest `gallery.json` and the
